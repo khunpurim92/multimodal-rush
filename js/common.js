@@ -1,4 +1,4 @@
-import { MODES, MODE_ORDER, NODES, ROUTES, RULES, CARGO, DESTS, EVENTS, LINES } from './data.js';
+import { MODES, MODE_ORDER, NODES, ROUTES, RULES, CARGO, DESTS, EVENTS, LINES, cardById } from './data.js';
 import { MOCK } from './db.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,7 +68,8 @@ export function rulesHTML() {
     <div class="rbox"><h3>เป้าหมาย</h3><ul>
       <li>ทำ<b>กำไรสะสม</b>ให้มากที่สุดใน ${RULES.weeks} สัปดาห์</li>
       <li>ทุกงานเริ่มที่กรุงเทพฯ ไปปลายทางในไทย อาเซียน และจีน</li>
-      <li>งานใหม่เข้ามาทุกวันจันทร์ งานด่วนเข้ามาวันพุธในสัปดาห์ 3–4</li></ul></div>
+      <li>งานใหม่เข้ามาทุกวันจันทร์</li>
+      <li>สัปดาห์ 3–4 วันพุธมี<b>บอร์ดงานด่วน</b> เสนอค่าธรรมเนียมต่อตันได้งานละครั้ง ราคาต่ำสุดที่ไม่เกินเพดานชนะ ชนะได้หลายงาน</li></ul></div>
     <div class="rbox"><h3>เงินเข้า–ออก</h3><ul>
       <li class="money-in"><b>รายได้:</b> ค่าจ้างต่อตัน × ตันที่ส่ง ได้ทันทีเมื่อส่งออก</li>
       <li class="money-out"><b>ค่าขนส่ง:</b> ค่ารถ/ตู้/ตัน × กม. + ขนถ่าย ${RULES.transferCost} ฿/ตัน/จุด + ข้ามแดน ${RULES.borderCost} ฿/ตัน/ด่าน</li>
@@ -84,17 +85,36 @@ export function rulesHTML() {
     <div class="rbox"><h3>หนึ่งสัปดาห์เล่นอย่างไร</h3><ul>
       <li>เลือกงาน → ดูแผนที่ → เลือกเส้นทาง ใส่ตัน แล้วกด<b>บันทึก</b> (แบ่ง 2 เส้นทาง หรือเลื่อนบางส่วนได้)</li>
       <li>กด<b>ส่งแผนทั้งสัปดาห์</b>ก่อนหมดเวลา</li>
-      <li>การ์ดเหตุการณ์มี 2 แบบ: <b>รู้ล่วงหน้า</b> ใช้คำนวณได้เลย กับ<b>พยากรณ์</b> ที่บอกแค่โอกาส ผลจริงเปิดตอนจบสัปดาห์</li></ul></div>
+      <li>การ์ดเหตุการณ์มี 2 แบบ: <b>รู้ล่วงหน้า</b> ใช้คำนวณได้เลย กับ<b>พยากรณ์</b> (สัปดาห์ 2–4 สัปดาห์ละ 2 ใบ สุ่มจากสำรับ 14 ใบ) ที่บอกแค่โอกาส มีทั้งข่าวร้ายและข่าวดี ตอนจบสัปดาห์สุ่มทีมมาเปิดการ์ด</li></ul></div>
   </div>`;
 }
 
-export function eventCards(week, riskHit) {
-  const ev = EVENTS[week]; if (!ev) return '';
+// สถานะเกมที่เก็บในห้อง (คอลัมน์ reveal): สำรับการ์ด ผู้เปิดการ์ด บอร์ดงานด่วน
+export const game = (room) => (room && room.reveal) || {};
+export const weekCardIds = (room, week) => (game(room).deck || {})[week] || [];
+// ผลการ์ดของสัปดาห์: รวมที่ทีมเปิด (แถว card:… ในตาราง bids) และที่อาจารย์เปิดแทน
+export function cardOutcomes(room, week, bids = []) {
+  const g = game(room), f = g.flip && g.flip.week === week ? g.flip : null;
+  if (!f) return null;
+  return f.cards.map(c => {
+    const b = bids.find(x => x.order_id === 'card:' + c.id && x.week === week);
+    const hit = c.hit === true || c.hit === false ? c.hit : b ? Number(b.price) === 1 : null;
+    return { ...c, hit, by: c.hit === true || c.hit === false ? 'host' : b ? b.team_id : null };
+  });
+}
+
+export const CARD_KIND = { bad: { bg: '#FFE7A3', label: 'การ์ดพยากรณ์' }, cost: { bg: '#FFD9C2', label: 'การ์ดพยากรณ์ · ค่าขนส่ง' }, good: { bg: '#D6F2D0', label: 'การ์ดพยากรณ์ · ข่าวดี' } };
+// events = [{id, hit}] เมื่อรู้ผลแล้ว
+export function eventCards(week, cardIds = [], events = null) {
+  const ev = EVENTS[week];
   let h = '';
-  if (ev.known) h += `<div class="event"><b class="h" style="font-size:16px">การ์ดเหตุการณ์: ${esc(ev.known.title)}</b><div class="small">${esc(ev.known.text)}</div></div>`;
-  if (ev.risk) {
-    const res = riskHit === true ? '<div class="small" style="font-weight:700;margin-top:4px">ผลจริง: เกิดขึ้น</div>' : riskHit === false ? '<div class="small" style="font-weight:700;margin-top:4px">ผลจริง: ไม่เกิด</div>' : '';
-    h += `<div class="event" style="background:#FFE7A3"><b class="h" style="font-size:16px">${esc(ev.risk.title)}</b><div class="small">${esc(ev.risk.text)}</div>${res}</div>`;
+  if (ev && ev.known) h += `<div class="event"><b class="h" style="font-size:16px">การ์ดรู้ล่วงหน้า: ${esc(ev.known.title)}</b><div class="small">${esc(ev.known.text)}</div></div>`;
+  for (const id of cardIds) {
+    const c = cardById(id); if (!c) continue;
+    const k = CARD_KIND[c.kind] || CARD_KIND.bad;
+    const e = events && events.find(x => x.id === id);
+    const res = e && e.hit === true ? '<div class="small" style="font-weight:700;margin-top:4px">ผลจริง: เกิดขึ้น</div>' : e && e.hit === false ? '<div class="small" style="font-weight:700;margin-top:4px">ผลจริง: ไม่เกิด</div>' : '';
+    h += `<div class="event" style="background:${k.bg}"><div class="small" style="font-weight:600">${k.label} · โอกาส ${Math.round(c.prob * 100)}%</div><b class="h" style="font-size:16px">${esc(c.title)}</b><div class="small">${esc(c.text)}</div>${res}</div>`;
   }
   return h;
 }

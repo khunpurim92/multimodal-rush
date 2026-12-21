@@ -223,3 +223,22 @@ dialog.teamdlg #teambody{display:flex;flex-direction:column;gap:12px}
 .award.mine{outline:3px solid #F7B500}
 .aicon{font-size:34px;width:52px;height:52px;display:flex;align-items:center;justify-content:center;background:#FFF5D6;border-radius:14px;flex:none}
 .race .num,.race .nm span:last-child{white-space:nowrap}
+.fc-who{margin-top:6px;background:rgba(255,255,255,.18);border-radius:999px;padding:4px 12px;font:600 14px/1.2 Kanit,sans-serif}
+.fc-who.dark{background:rgba(0,0,0,.08)}
+.fcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.fcards .fcard{height:260px}
+/* บอร์ดงานด่วนและการเปิดราคา */
+.rushboard{background:#1C1F2A;color:#fff;border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.rushboard .small{color:#C9D3E3}
+.rushjob{background:#fff;color:#1C1F2A;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.rushjob .small{color:#5A6478}
+.bidrev{display:flex;flex-direction:column;gap:6px}
+.bidrow{display:flex;align-items:center;gap:8px;background:#fff;border-radius:10px;padding:8px 10px;color:#1C1F2A;opacity:0;animation:bidin .4s ease forwards}
+.bidrow .grow{flex:1}
+.bidrow.win{outline:3px solid #238A30;background:#E3F5DF}
+.bidrow.invalid{opacity:.6}
+.bidrow .sw{display:inline-block;width:14px;height:14px;border-radius:4px}
+@keyframes bidin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.bidrow.invalid{animation-name:bidinx}
+@keyframes bidinx{from{opacity:0}to{opacity:.6}}
+@media (prefers-reduced-motion: reduce){.bidrow{animation:none;opacity:1}}

@@ -18,7 +18,7 @@ function makeCode() {
 
 // ---------- โหมดทดลอง ----------
 const LS = 'mmrush-db';
-const load = () => { try { return JSON.parse(localStorage.getItem(LS)) || { rooms: [], teams: [], plans: [], submissions: [], results: [] }; } catch { return { rooms: [], teams: [], plans: [], submissions: [], results: [] }; } };
+const load = () => { try { return JSON.parse(localStorage.getItem(LS)) || { rooms: [], teams: [], plans: [], submissions: [], results: [], bids: [] }; } catch { return { rooms: [], teams: [], plans: [], submissions: [], results: [], bids: [] }; } };
 const save = (d) => localStorage.setItem(LS, JSON.stringify(d));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 
@@ -49,6 +49,12 @@ const mock = {
   async submit(teamId, week) { const d = load(); if (!d.submissions.some(s => s.team_id === teamId && s.week === week)) d.submissions.push({ team_id: teamId, week }); save(d); },
   async unsubmit(teamId, week) { const d = load(); d.submissions = d.submissions.filter(s => !(s.team_id === teamId && s.week === week)); save(d); },
   async listResults(teamIds) { return load().results.filter(r => teamIds.includes(r.team_id)); },
+  async listBids(teamIds, week) { return (load().bids || []).filter(b => teamIds.includes(b.team_id) && b.week === week); },
+  async addBid(teamId, week, orderId, price) {
+    const d = load(); d.bids ||= [];
+    if (d.bids.some(b => b.team_id === teamId && b.order_id === orderId)) throw new Error('ทีมนี้เสนอราคางานนี้ไปแล้ว');
+    d.bids.push({ team_id: teamId, week, order_id: orderId, price, created_at: new Date().toISOString() }); save(d);
+  },
   async saveResults(rows) {
     const d = load();
     for (const r of rows) { d.results = d.results.filter(x => !(x.team_id === r.team_id && x.week === r.week)); d.results.push(r); }
@@ -92,6 +98,11 @@ const real = {
   async submit(teamId, week) { ok(await client().from('submissions').upsert({ team_id: teamId, week })); },
   async unsubmit(teamId, week) { ok(await client().from('submissions').delete().eq('team_id', teamId).eq('week', week)); },
   async listResults(teamIds) { if (!teamIds.length) return []; return ok(await client().from('results').select('*').in('team_id', teamIds)); },
+  async listBids(teamIds, week) { if (!teamIds.length) return []; return ok(await client().from('bids').select('*').in('team_id', teamIds).eq('week', week)); },
+  async addBid(teamId, week, orderId, price) {
+    const { error } = await client().from('bids').insert({ team_id: teamId, week, order_id: orderId, price });
+    if (error) throw new Error(error.code === '23505' ? 'ทีมนี้เสนอราคางานนี้ไปแล้ว' : error.message);
+  },
   async saveResults(rows) { if (rows.length) ok(await client().from('results').upsert(rows)); }
 };
 

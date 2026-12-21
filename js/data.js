@@ -149,22 +149,59 @@ export const ORDERS = [
   { id: 'C3', week: 3, dest: 'QD',  tons: 60,  cargo: 'heavy',      due: 33, revPerTon: 6300 },
   { id: 'C4', week: 3, dest: 'PK',  tons: 15,  cargo: 'general',    due: 19, revPerTon: 4600 },
   { id: 'C5', week: 3, dest: 'SH',  tons: 2,   cargo: 'highvalue',  due: 21, revPerTon: 69000, rush: true },
+  { id: 'C6', week: 3, dest: 'HY',  tons: 20,  cargo: 'general',    due: 21, revPerTon: 6000,  rush: true },
   { id: 'D1', week: 4, dest: 'QD',  tons: 100, cargo: 'general',    due: 40, revPerTon: 5200 },
   { id: 'D2', week: 4, dest: 'SH',  tons: 30,  cargo: 'perishable', due: 40, revPerTon: 17200, maxDays: 16 },
   { id: 'D3', week: 4, dest: 'HAN', tons: 20,  cargo: 'general',    due: 33, revPerTon: 6900 },
   { id: 'D4', week: 4, dest: 'SG',  tons: 50,  cargo: 'general',    due: 33, revPerTon: 5200 },
-  { id: 'D5', week: 4, dest: 'KM',  tons: 5,   cargo: 'highvalue',  due: 28, revPerTon: 46000, rush: true }
+  { id: 'D5', week: 4, dest: 'KM',  tons: 5,   cargo: 'highvalue',  due: 28, revPerTon: 46000, rush: true },
+  { id: 'D6', week: 4, dest: 'SG',  tons: 10,  cargo: 'highvalue',  due: 32, revPerTon: 15000, rush: true }
 ];
 
 // การ์ดเหตุการณ์
 // known: รู้ตั้งแต่เริ่มสัปดาห์ (เปลี่ยนตัวเลขให้ต้องคำนวณใหม่)
 // risk: เห็นแค่พยากรณ์และโอกาสเกิด ผลจริงเปิดตอนจบสัปดาห์ (ทุกทีมในห้องได้ผลเดียวกัน)
 const southRoad = (route) => ['HY', 'PK', 'SG'].includes(route.id.split('-')[0]) && route.legs.some(l => l[0] === 'road');
+// การ์ดรู้ล่วงหน้า (ประกาศตอนต้นสัปดาห์ ใช้คำนวณได้เลย)
 export const EVENTS = {
   2: { known: { title: 'ราคาน้ำมันขึ้น', text: 'ค่ารถบรรทุกทั้งรถบริษัทและรถเช่าแพงขึ้น 20% ในสัปดาห์นี้', roadMult: 1.2 } },
-  3: { risk:  { title: 'พยากรณ์: พายุเข้าภาคใต้', text: 'โอกาส 50% ที่รถบรรทุกไปหาดใหญ่ ภูเก็ต และสิงคโปร์ จะใช้เวลาเพิ่ม 3 วัน ผลจริงรู้ตอนจบสัปดาห์', prob: 0.5, delay: 3, applies: southRoad } },
-  4: { known: { title: 'รถไฟเหมาขบวน', text: 'รถไฟสายใดที่ทีมส่งรวมครบ 40 ตันในสัปดาห์นี้ ค่ารถไฟของสายนั้นลด 25%', railBulk: { minTons: 40, mult: 0.75 } },
-       risk:  { title: 'พยากรณ์: ท่าเรือเซี่ยงไฮ้แออัด', text: 'โอกาส 40% ที่เรือไปหรือผ่านเซี่ยงไฮ้จะใช้เวลาเพิ่ม 4 วัน ผลจริงรู้ตอนจบสัปดาห์', prob: 0.4, delay: 4, applies: (route) => route.id === 'SH-sea' || route.id === 'QD-searail' } }
+  4: { known: { title: 'รถไฟเหมาขบวน', text: 'รถไฟสายใดที่ทีมส่งรวมครบ 40 ตันในสัปดาห์นี้ ค่ารถไฟของสายนั้นลด 25%', railBulk: { minTons: 40, mult: 0.75 } } }
 };
+
+// สำรับการ์ดพยากรณ์: สุ่มจั่วสัปดาห์ละ 2 ใบ (สัปดาห์ 2–4) ผลจริงเปิดตอนจบสัปดาห์
+// delayOf(route) = วันที่เพิ่ม (ติดลบ = เร็วขึ้น), mult = คูณค่าขนส่งของโหมด, bonus = ค่าจ้างเพิ่มเมื่อถึงตรงเวลา
+// dests = ปลายทางที่การ์ดนี้กระทบ (ใช้เลือกการ์ดให้ตรงกับงานของสัปดาห์)
+const viaLaos = (r) => r.path !== 'air' && r.path.flat().some(k => k === 'NK' || k === 'VTE');
+const hasLeg = (r, m, line) => r.legs.some(l => l[0] === m && (!line || l[2] === line));
+const CN = ['SH', 'QD', 'KM'];
+export const CARDS = [
+  { id: 'storm', kind: 'bad', title: 'พายุเข้าภาคใต้', text: 'รถบรรทุกไปหาดใหญ่ ภูเก็ต และสิงคโปร์ ใช้เวลาเพิ่ม 3 วัน', prob: 0.5, dests: ['HY', 'PK', 'SG'],
+    delayOf: (r) => hasLeg(r, 'road') && ['HY', 'PK', 'SG'].includes(r.id.split('-')[0]) ? 3 : 0 },
+  { id: 'shport', kind: 'bad', title: 'ท่าเรือเซี่ยงไฮ้แออัด', text: 'เรือที่ไปหรือผ่านเซี่ยงไฮ้ ใช้เวลาเพิ่ม 4 วัน', prob: 0.4, dests: ['SH', 'QD'],
+    delayOf: (r) => r.id === 'SH-sea' || r.id === 'QD-searail' ? 4 : 0 },
+  { id: 'flood', kind: 'bad', title: 'น้ำท่วมภาคเหนือ', text: 'ถนนและรางไปเชียงใหม่ และรถบรรทุกเส้นทาง R3A ใช้เวลาเพิ่ม 2 วัน', prob: 0.4, dests: ['CM', 'KM', 'SH'],
+    delayOf: (r) => (r.id === 'CM-road' || r.id === 'CM-rail' || r.id === 'KM-road' || r.id === 'SH-road') ? 2 : 0 },
+  { id: 'nongkhai', kind: 'bad', title: 'ด่านหนองคายตรวจเข้ม', text: 'ทุกเส้นทางที่ข้ามไปลาวทางหนองคาย ใช้เวลาเพิ่ม 2 วัน', prob: 0.4, dests: ['VTE', 'HAN', 'KM', 'SH', 'QD'],
+    delayOf: (r) => viaLaos(r) ? 2 : 0 },
+  { id: 'derail', kind: 'bad', title: 'รถไฟสายใต้ตกราง', text: 'รถไฟสายใต้ทุกขบวน ใช้เวลาเพิ่ม 3 วัน', prob: 0.3, dests: ['HY', 'PK', 'SG'],
+    delayOf: (r) => hasLeg(r, 'rail', 'south') ? 3 : 0 },
+  { id: 'typhoon', kind: 'bad', title: 'ไต้ฝุ่นในทะเลจีนใต้', text: 'เรือไปฮานอยและจีน ใช้เวลาเพิ่ม 3 วัน', prob: 0.4, dests: ['HAN', 'SH', 'QD'],
+    delayOf: (r) => hasLeg(r, 'ocean') && ['HAN', 'SH', 'QD'].includes(r.id.split('-')[0]) ? 3 : 0 },
+  { id: 'sgport', kind: 'bad', title: 'ท่าเรือสิงคโปร์คิวยาว', text: 'เรือไปสิงคโปร์ ใช้เวลาเพิ่ม 2 วัน', prob: 0.4, dests: ['SG'],
+    delayOf: (r) => r.id === 'SG-sea' ? 2 : 0 },
+  { id: 'haze', kind: 'bad', title: 'หมอกควันภาคเหนือ', text: 'เที่ยวบินไปเชียงใหม่และคุนหมิง ใช้เวลาเพิ่ม 1 วัน', prob: 0.5, dests: ['CM', 'KM'],
+    delayOf: (r) => r.path === 'air' && ['CM', 'KM'].includes(r.id.split('-')[0]) ? 1 : 0 },
+  { id: 'fuel2', kind: 'cost', title: 'ค่าน้ำมันพุ่งอีกรอบ', text: 'ค่ารถบรรทุกทุกเที่ยวแพงขึ้น 25%', prob: 0.5, dests: ['CM', 'KK', 'HY', 'PK', 'VTE', 'HAN', 'SG', 'KM', 'SH'], mult: { road: 1.25 } },
+  { id: 'oceanrate', kind: 'cost', title: 'ค่าระวางเรือขึ้น', text: 'ค่าเรือข้ามประเทศแพงขึ้น 30%', prob: 0.4, dests: ['HAN', 'SG', 'SH', 'QD'], mult: { ocean: 1.3 } },
+  { id: 'airfee', kind: 'cost', title: 'ค่าธรรมเนียมการบินเพิ่ม', text: 'ค่าเครื่องบินแพงขึ้น 20%', prob: 0.5, dests: ['CM', 'PK', 'HY', 'SG', 'KM', 'SH', 'QD'], mult: { air: 1.2 } },
+  { id: 'isanlane', kind: 'good', title: 'ทางหลวงสายอีสานเปิดเลนใหม่', text: 'ข่าวดี: รถบรรทุกไปขอนแก่นและเวียงจันทน์ ถึงเร็วขึ้น 1 วัน', prob: 0.5, dests: ['KK', 'VTE'],
+    delayOf: (r) => (r.id === 'KK-road' || r.id === 'VTE-road') ? -1 : 0 },
+  { id: 'fastlane', kind: 'good', title: 'ด่านศุลกากรช่องทางพิเศษ', text: 'ข่าวดี: เส้นทางข้ามแดนใช้เวลาลดลง 1 วันต่อด่าน', prob: 0.4, dests: ['VTE', 'HAN', 'SG', 'KM', 'SH', 'QD'],
+    delayOf: (r) => -r.borders },
+  { id: 'cnbonus', kind: 'good', title: 'ลูกค้าจีนให้โบนัส', text: 'ข่าวดี: งานไปจีนที่ถึงตรงเวลา ได้ค่าจ้างเพิ่ม 10%', prob: 0.5, dests: CN, bonus: { dests: CN, pct: 0.1 } }
+];
+export const cardById = (id) => CARDS.find(c => c.id === id);
+export const CARD_WEEKS = [2, 3, 4];
+export const CARDS_PER_WEEK = 2;
 
 export const DAY_NAMES = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];

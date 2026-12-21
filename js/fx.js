@@ -1,5 +1,5 @@
 // ลูกเล่นของเกม: อันดับวิ่งแข่ง วงล้อสุ่มทีม การ์ดพลิก พลุ และเหรียญรางวัล
-import { EVENTS, ORDERS } from './data.js';
+import { EVENTS, ORDERS, cardById } from './data.js';
 import * as E from './engine.js';
 import { esc, baht } from './common.js';
 
@@ -73,19 +73,17 @@ export function runWheel(root, pickId, ms = 3200, onDone) {
 }
 
 // ---------- การ์ดพยากรณ์แบบพลิก ----------
-export function flipCardHTML(week, hit, big) {
-  const r = EVENTS[week]?.risk; if (!r) return '';
+export function flipCardHTML(cardId, hit, big, label = '') {
+  const c = cardById(cardId); if (!c) return '';
   const flipped = hit === true || hit === false;
-  const result = hit ? `<div class="fc-res bad">เกิดขึ้นจริง</div><div>${esc(riskEffect(week))}</div>` : `<div class="fc-res ok">ไม่เกิด รอดไป</div><div>ทุกเส้นทางใช้เวลาตามปกติ</div>`;
-  return `<div class="fcard ${big ? 'big' : ''} ${flipped ? 'flipped' : ''}" aria-live="polite">
+  const good = c.kind === 'good';
+  const result = hit ? `<div class="fc-res ${good ? 'ok' : 'bad'}">เกิดขึ้นจริง</div><div>${esc(c.text)}</div>` : `<div class="fc-res ${good ? 'bad' : 'ok'}">ไม่เกิด</div><div>${good ? 'อดได้ข่าวดี ทุกอย่างเป็นไปตามปกติ' : 'รอดไป ทุกอย่างเป็นไปตามปกติ'}</div>`;
+  const tone = !flipped ? '' : (hit === good) ? 'miss' : 'hit';
+  return `<div class="fcard ${big ? 'big' : ''} ${flipped ? 'flipped' : ''}" data-card="${c.id}" aria-live="polite">
     <div class="fc-in">
-      <div class="fc-face fc-back"><div class="fc-q">?</div><b>${esc(r.title)}</b><div class="small">${esc(r.text)}</div></div>
-      <div class="fc-face fc-front ${hit ? 'hit' : 'miss'}"><b>${esc(r.title.replace('พยากรณ์: ', ''))}</b>${flipped ? result : ''}</div>
+      <div class="fc-face fc-back"><div class="fc-q">?</div><div class="small" style="font-weight:600">โอกาส ${Math.round(c.prob * 100)}%</div><b>${esc(c.title)}</b><div class="small">${esc(c.text)}</div>${label ? `<div class="fc-who">${label}</div>` : ''}</div>
+      <div class="fc-face fc-front ${tone}"><b>${esc(c.title)}</b>${flipped ? result : ''}${label ? `<div class="fc-who dark">${label}</div>` : ''}</div>
     </div></div>`;
-}
-function riskEffect(week) {
-  const r = EVENTS[week].risk;
-  return week === 3 ? `รถบรรทุกไปหาดใหญ่ ภูเก็ต และสิงคโปร์ ใช้เวลาเพิ่ม ${r.delay} วัน` : `เรือที่ไปหรือผ่านเซี่ยงไฮ้ ใช้เวลาเพิ่ม ${r.delay} วัน`;
 }
 
 // ---------- พลุ ----------
@@ -112,14 +110,14 @@ export function awards(st) {
   const stat = st.map(t => {
     let onTime = 0, tried = 0, ok = 0, riskTons = 0, shippedTons = 0, profitShip = 0;
     for (const w of t.weeks) {
-      const ev = EVENTS[w.week]?.risk;
+      const cards = (w.data.events || []).map(e => cardById(e.id)).filter(c => c && c.kind !== 'good');
       for (const l of w.data.lines) {
         if (!l.shipped) continue;
         shippedTons += l.tons; profitShip += l.profit;
         if (!l.lateDays && !l.spoiled) onTime++;
         if (l.est_cost != null && l.est_cost !== '') { tried++; if (Math.abs(Number(l.est_cost) - l.cost) <= Math.max(1, l.cost * 0.01)) ok++; }
         const route = l.route_id && E.findRoute(l.route_id);
-        if (ev && route && ev.applies(route)) riskTons += l.tons;
+        if (route && cards.some(c => (c.delayOf && c.delayOf(route) > 0) || (c.mult && route.legs.some(g => c.mult[g[0]])))) riskTons += l.tons;
       }
     }
     return { t, onTime, ok, riskTons, perTon: shippedTons ? profitShip / shippedTons : -Infinity };
@@ -153,10 +151,21 @@ export function awardsHTML(list, myId) {
     <div class="h" style="font-size:18px"><span class="sw" style="background:${a.team.color}"></span>${esc(a.team.name)}</div><div class="small muted">${esc(a.desc)}</div></div></div>`).join('')}</div>`;
 }
 
-// ทีมที่ยังไม่เคยเป็นคนเปิดการ์ด
-export function pickRevealTeam(teams, used = []) {
-  const pool = teams.filter(t => !used.includes(t.id));
-  const list = pool.length ? pool : teams;
-  return list[Math.floor(Math.random() * list.length)];
+// เลือกทีมเปิดการ์ด n ใบ: ไม่ซ้ำกันในสัปดาห์ และให้ทีมที่ยังไม่เคยเปิดได้ก่อน
+export function pickRevealTeams(teams, used = [], n = 1) {
+  const out = [];
+  for (let i = 0; i < n && teams.length; i++) {
+    let pool = teams.filter(t => !used.includes(t.id) && !out.includes(t.id));
+    if (!pool.length) pool = teams.filter(t => !out.includes(t.id));
+    if (!pool.length) pool = teams;
+    out.push(pool[Math.floor(Math.random() * pool.length)].id);
+  }
+  return out;
 }
-export const ORDERS_COUNT = ORDERS.length;
+
+// ---------- เปิดราคาประมูล ----------
+// list = [{team, price, valid}] เรียงแพงไปถูก แล้วไฮไลต์ผู้ชนะ
+export function bidRevealHTML(order, list, winnerId) {
+  return `<div class="bidrev" data-order="${order.id}">${list.map((b, i) => `<div class="bidrow ${b.team.id === winnerId ? 'win' : ''} ${b.valid ? '' : 'invalid'}" style="animation-delay:${i * 0.7}s">
+    <span class="sw" style="background:${b.team.color}"></span><span class="grow">${esc(b.team.name)}</span><b>${baht(b.price)}/ตัน</b>${b.valid ? '' : '<span class="tag bad">เกินเพดาน</span>'}${b.team.id === winnerId ? '<span class="tag ok">ชนะ</span>' : ''}</div>`).join('') || '<div class="small muted">ไม่มีทีมเสนอราคา งานนี้หายไปจากบอร์ด</div>'}</div>`;
+}

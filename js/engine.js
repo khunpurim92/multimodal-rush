@@ -1,5 +1,5 @@
 // ตัวคำนวณเกม: ไม่มีการติดต่อฐานข้อมูล ทดสอบได้ด้วย node
-import { RULES, MODES, ROUTES, ORDERS, EVENTS, DAY_NAMES, LINES } from './data.js';
+import { RULES, MODES, ROUTES, ORDERS, EVENTS, DAY_NAMES, LINES, CARDS, cardById, CARD_WEEKS, CARDS_PER_WEEK } from './data.js';
 
 export const weekStart = (w) => (w - 1) * 7 + 1;
 export const weekEnd = (w) => w * 7;
@@ -27,15 +27,16 @@ export const capName = (key) => LINES[key] ? LINES[key].name : (MODES[key.split(
 export const routeKeys = (route) => [...new Set(route.legs.map(legKey))];
 export const units = (mode, tons) => MODES[mode].unitTons ? Math.ceil(tons / MODES[mode].unitTons) : tons;
 
-export function routeTransitDays(route, week, riskHit = false) {
+// hits = การ์ดพยากรณ์ที่เกิดจริงในสัปดาห์นี้ (อ็อบเจกต์การ์ด)
+export function cardDelay(route, hits = []) { return hits.reduce((a, c) => a + (c.delayOf ? c.delayOf(route) : 0), 0); }
+export function routeTransitDays(route, week, hits = []) {
   let moving = 0;
   for (const [m, km] of route.legs) moving += m === 'air' ? 1 : km / MODES[m].speed;
   let days = Math.ceil(moving - 1e-9);
   if (!isAirOnly(route)) days += route.transfers * RULES.transferDays;
   days += route.borders * RULES.borderDays;
-  const risk = EVENTS[week]?.risk;
-  if (riskHit && risk && risk.applies(route)) days += risk.delay;
-  return days;
+  days += cardDelay(route, Array.isArray(hits) ? hits : []);
+  return Math.max(1, days);
 }
 
 export function departureDay(route, availableDay, week) {
@@ -50,26 +51,64 @@ export function routeBlockReason(route, order) {
   return null;
 }
 
-export function teamOrdersForWeek(week, rushReleased, prevResult) {
+// won = งานด่วนที่ทีมชนะประมูล { orderId: ราคาต่อตัน } หรือ true = ได้ทุกงานที่ราคาเพดาน (ใช้ทดสอบ)
+export function teamOrdersForWeek(week, won, prevResult) {
   const list = [];
   for (const b of (prevResult && prevResult.backlog) || []) {
     const o = orderById(b.order_id);
-    if (o) list.push({ ...o, tons: b.tons, backlog: true, fromWeek: b.fromWeek || o.week });
+    if (o) list.push({ ...o, tons: b.tons, backlog: true, fromWeek: b.fromWeek || o.week, revPerTon: b.revPerTon ?? o.revPerTon, bid: b.bid });
   }
   for (const o of ORDERS) {
-    if (o.week !== week || (o.rush && !rushReleased)) continue;
-    list.push({ ...o, backlog: false });
+    if (o.week !== week) continue;
+    if (o.rush) {
+      const price = won === true ? o.revPerTon : won && won[o.id];
+      if (!price) continue;
+      list.push({ ...o, revPerTon: Number(price), bid: true, backlog: false });
+    } else list.push({ ...o, backlog: false });
   }
   return list;
+}
+
+// ---------- สำรับการ์ดพยากรณ์ ----------
+export function drawDeck(rand = Math.random) {
+  const deck = {}, used = new Set();
+  for (const w of CARD_WEEKS) {
+    const dests = new Set(ORDERS.filter(o => o.week === w).map(o => o.dest));
+    const pool = CARDS.filter(c => !used.has(c.id) && c.dests.some(d => dests.has(d)));
+    const pick = [];
+    while (pick.length < CARDS_PER_WEEK && pool.length) pick.push(pool.splice(Math.floor(rand() * pool.length), 1)[0]);
+    pick.forEach(c => used.add(c.id));
+    deck[w] = pick.map(c => c.id);
+  }
+  return deck;
+}
+export const hitCards = (events = []) => events.filter(e => e.hit).map(e => cardById(e.id)).filter(Boolean);
+
+// ---------- ประมูลงานด่วน: ราคาต่ำสุดที่ไม่เกินเพดานชนะ เท่ากันดูใครส่งก่อน ----------
+export function bidWinners(bids, week) {
+  const out = {};
+  for (const o of ORDERS.filter(x => x.rush && x.week === week)) {
+    const valid = bids.filter(b => b.order_id === o.id && Number(b.price) > 0 && Number(b.price) <= o.revPerTon)
+      .sort((a, b) => Number(a.price) - Number(b.price) || String(a.created_at).localeCompare(String(b.created_at)));
+    if (valid.length) out[o.id] = { team_id: valid[0].team_id, price: Number(valid[0].price) };
+  }
+  return out;
+}
+export function wonFor(winners, teamId) {
+  const m = {};
+  for (const [id, w] of Object.entries(winners || {})) if (w.team_id === teamId) m[id] = w.price;
+  return m;
 }
 
 /**
  * คำนวณผลหนึ่งสัปดาห์ของหนึ่งทีม (คิดเป็นกำไร)
  * plans: [{order_id, slot, route_id, tons, est_cost, est_day}]
- * riskHit: การ์ดเสี่ยงของสัปดาห์นี้เกิดจริงหรือไม่ (ผู้สอนสุ่มครั้งเดียวต่อห้อง)
+ * events: การ์ดพยากรณ์ของสัปดาห์นี้ [{id, hit}] (สุ่มครั้งเดียวต่อห้อง ทุกทีมได้ผลเดียวกัน)
  */
-export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }) {
+export function computeWeek({ week, orders, plans, isLastWeek, events = [] }) {
   const ev = EVENTS[week] || {};
+  const hits = hitCards(events);
+  const modeMult = (m) => hits.reduce((a, c) => a * ((c.mult && c.mult[m]) || 1), 1);
   const capUsed = {};
   const ships = [];
   const lines = [];
@@ -112,7 +151,7 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
       const holding = RULES.holdingPerDay * 7 * remaining;
       const claim = isLastWeek ? RULES.unshippedClaim * orderRevenue(order, remaining) : 0;
       lines.push({ order_id: order.id, dest: order.dest, route_id: null, route_name: isLastWeek ? 'ยังไม่ได้ส่งเมื่อจบเกม' : 'เลื่อนไปสัปดาห์หน้า', tons: remaining, shipped: false, deferred: true, revenue: 0, cost: 0, penalty: claim, holding, profit: -(holding + claim), finalClaim: claim, note: '' });
-      if (!isLastWeek) backlog.push({ order_id: order.id, tons: remaining, fromWeek: order.fromWeek || order.week });
+      if (!isLastWeek) backlog.push({ order_id: order.id, tons: remaining, fromWeek: order.fromWeek || order.week, revPerTon: order.revPerTon, bid: order.bid });
     }
   }
 
@@ -140,27 +179,36 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
       const md = MODES[m];
       if (md.unit === 'truck') {
         const t = units(m, tons), o = own[i + ':' + j] || 0, h = t - o;
-        freight += (o * md.rate + h * md.hiredRate) * km * roadMult;
+        freight += (o * md.rate + h * md.hiredRate) * km * roadMult * modeMult('road');
         unitText.push(`รถ ${t} คัน${h ? ` (เช่า ${h})` : ''}`);
       } else if (md.unit === 'container') {
         const c = units(m, tons);
-        freight += c * md.rate * km;
+        freight += c * md.rate * km * modeMult(m);
         unitText.push(`${c} ตู้`);
       } else {
-        freight += md.rate * km * tons * (m === 'rail' ? railMultOf(legKey(route.legs[j])) : 1);
+        freight += md.rate * km * tons * (m === 'rail' ? railMultOf(legKey(route.legs[j])) : 1) * modeMult(m);
       }
     });
     const handling = route.transfers * RULES.transferCost * tons;
     const border = route.borders * RULES.borderCost * tons;
-    const transit = routeTransitDays(route, week, riskHit);
+    const transit = routeTransitDays(route, week, hits);
     const arrive = dep + transit;
     const lateDays = Math.max(0, arrive - order.due);
-    const revenue = orderRevenue(order, tons);
+    const spoiledPre = order.cargo === 'perishable' && order.maxDays != null && transit > order.maxDays;
+    const bonusCard = hits.find(c => c.bonus && c.bonus.dests.includes(order.dest));
+    const bonus = bonusCard && !lateDays && !spoiledPre ? Math.round(orderRevenue(order, tons) * bonusCard.bonus.pct) : 0;
+    const revenue = orderRevenue(order, tons) + bonus;
     const spoiled = order.cargo === 'perishable' && order.maxDays != null && transit > order.maxDays;
     const penalty = spoiled ? revenue * (1 + RULES.spoilClaim) : Math.min(1, RULES.latePct[order.cargo] * lateDays) * revenue;
     const cost = freight + handling + border;
     const note = [...s.note];
-    if (riskHit && ev.risk && ev.risk.applies(route)) note.push(`${ev.risk.title.replace('พยากรณ์: ', '')} เกิดจริง +${ev.risk.delay} วัน`);
+    for (const c of hits) {
+      const d = c.delayOf ? c.delayOf(route) : 0;
+      if (d) note.push(`${c.title} ${d > 0 ? '+' : ''}${d} วัน`);
+      if (c.mult && route.legs.some(l => c.mult[l[0]])) note.push(`${c.title} ค่าขนส่งเพิ่ม`);
+    }
+    if (bonus) note.push(`โบนัสลูกค้าจีน +${bonus.toLocaleString('en-US')} บาท`);
+    if (order.bid) note.push(`งานประมูล ราคา ${Number(order.revPerTon).toLocaleString('en-US')} บาท/ตัน`);
     if (route.legs.some(l => l[0] === 'rail' && railMultOf(legKey(l)) < 1)) note.push('ได้ส่วนลดรถไฟเหมาขบวน');
     lines.push({
       order_id: order.id, dest: order.dest, route_id: route.id, route_name: route.name, tons, shipped: true, units: unitText.join(' + '),
@@ -177,7 +225,7 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
   for (const l of lines) if ((l.shipped && (l.lateDays > 0 || l.spoiled)) || (!l.shipped && l.tons > 0)) late.add(l.order_id);
   const onTime = [...all].filter(id => !late.has(id) && lines.some(l => l.order_id === id && l.shipped)).length;
   return {
-    week, lines, backlog, riskHit,
+    week, lines, backlog, events,
     revenue: sum('revenue'), cost: sum('cost'), penalty: sum('penalty'), holding: sum('holding'),
     total: sum('revenue') - sum('cost') - sum('penalty') - sum('holding'),
     onTime, orderCount: all.size, backlogTons: backlog.reduce((s, b) => s + b.tons, 0),

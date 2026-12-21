@@ -15,16 +15,16 @@
 <dialog class="teamdlg" id="teamdlg" aria-label="รายละเอียดทีม"><div id="teambody"></div></dialog>
 <script type="module">
 import { db, hashPin } from './js/db.js';
-import { ORDERS, EVENTS, DESTS, RULES } from './js/data.js';
+import { ORDERS, EVENTS, DESTS, RULES, cardById, CARGO } from './js/data.js';
 import * as E from './js/engine.js';
-import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML } from './js/common.js';
+import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML, game, weekCardIds, cardOutcomes } from './js/common.js';
 import { HERO_WIDE } from './js/hero.js';
 import { resultTable, modeBar, kpiRow, estCheck, summaryLine, SHIP_NOTE } from './js/report.js';
 import { replayHTML, runReplay } from './js/map.js';
-import { raceHTML, runRace, wheelHTML, runWheel, flipCardHTML, confetti, awards, podiumHTML, awardsHTML, pickRevealTeam } from './js/fx.js';
+import { raceHTML, runRace, wheelHTML, runWheel, flipCardHTML, confetti, awards, podiumHTML, awardsHTML, pickRevealTeams, bidRevealHTML } from './js/fx.js';
 
 const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
-const S = { room: null, teams: [], results: [], subs: [], busy: false, err: '', view: null, sig: '', fx: {}, computing: false };
+const S = { room: null, teams: [], results: [], subs: [], bids: [], busy: false, err: '', view: null, sig: '', fx: {}, computing: false };
 
 if (!code) createView(); else start();
 
@@ -75,16 +75,22 @@ async function refresh() {
     const ids = S.teams.map(t => t.id);
     S.results = await db.listResults(ids);
     S.subs = await db.listSubmissions(ids, S.room.week);
-    const sig = JSON.stringify([S.room, S.teams.map(t => t.id + t.name), S.results.length, S.subs.map(x => x.team_id).sort(), S.err]);
+    try { S.bids = await db.listBids(ids, S.room.week); } catch { S.bids = []; }
+    const sig = JSON.stringify([S.room, S.teams.map(t => t.id + t.name), S.results.length, S.subs.map(x => x.team_id).sort(), S.bids.map(x => x.team_id + x.order_id).sort(), S.err]);
     if (sig !== S.sig) { S.sig = sig; render(); }
-    // ทีมเปิดการ์ดแล้ว: รอให้การ์ดพลิกให้ทุกคนเห็นก่อน แล้วค่อยประมวลผล
-    const rv = S.room.reveal;
-    if (S.room.phase === 'reveal' && rv && (rv.hit === true || rv.hit === false) && !S.computing) {
+    const r = S.room, g = game(r);
+    // ปิดประมูลอัตโนมัติเมื่อหมดเวลา
+    if (r.phase === 'planning' && g.rush && g.rush.week === r.week && !g.rush.closed && Date.now() > new Date(g.rush.until).getTime() && !S.closing) {
+      S.closing = true; try { await closeBids(); } catch (err) { S.err = 'ปิดประมูลไม่สำเร็จ: ' + err.message; } S.closing = false; return refresh();
+    }
+    // เปิดการ์ดครบทุกใบแล้ว: รอให้การ์ดพลิกให้ทุกคนเห็นก่อน แล้วค่อยประมวลผล
+    const outs = cardOutcomes(r, r.week, S.bids);
+    if (r.phase === 'reveal' && outs && outs.every(c => c.hit === true || c.hit === false) && !S.computing) {
       S.computing = true;
       setTimeout(async () => {
-        try { S.busy = true; await endWeek(rv.hit); } catch (err) { S.err = 'ประมวลผลไม่สำเร็จ: ' + err.message; }
+        try { S.busy = true; await endWeek(outs.map(c => ({ id: c.id, hit: c.hit }))); } catch (err) { S.err = 'ประมวลผลไม่สำเร็จ: ' + err.message; }
         S.busy = false; S.computing = false; await refresh();
-      }, 3500);
+      }, 3800);
     }
   } catch (e) { console.error(e); }
 }
@@ -93,6 +99,8 @@ document.addEventListener('toggle', e => { if (e.target.matches && e.target.matc
 function tick() {
   const t = $('#timer'); if (!t || !S.room) return;
   const left = secondsLeft(S.room); t.textContent = fmtClock(left); t.classList.toggle('low', left <= 60);
+  const bt = $('#bidtimer'), rb = game(S.room).rush;
+  if (bt && rb) { const l = Math.max(0, Math.round((new Date(rb.until).getTime() - Date.now()) / 1000)); bt.textContent = fmtClock(l); bt.classList.toggle('low', l <= 20); }
 }
 
 function joinURL() { return location.origin + location.pathname.replace(/host\.html$/, '') + 'index.html?room=' + code; }
@@ -149,19 +157,20 @@ function render() {
         <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>เริ่มเกม สัปดาห์ 1</button></section></div>
       <section class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">กติกาโดยย่อ</h2>${rulesHTML()}</section>`;
   } else if (r.phase === 'planning') {
-    const rush = ORDERS.find(o => o.week === r.week && o.rush);
     const subN = S.subs.length;
-    body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
-      <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:23px">กำไรสะสม (ยิ่งมากยิ่งดี)</h2><span style="font-weight:600">ส่งแผนแล้ว ${subN} จาก ${S.teams.length} ทีม</span></div>${board(true)}</section>
+    body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 400px">
       <section style="display:flex;flex-direction:column;gap:14px">
-        <div class="card" style="overflow:hidden">${HERO_WIDE}</div>
+        ${rushPanel()}
+        <div class="card pad lb"><div class="top"><h2 class="grow" style="font-size:23px">กำไรสะสม (ยิ่งมากยิ่งดี)</h2><span style="font-weight:600">ส่งแผนแล้ว ${subN} จาก ${S.teams.length} ทีม</span></div>${board(true)}</div>
+      </section>
+      <section style="display:flex;flex-direction:column;gap:14px">
         <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:19px">ควบคุมเกม</h2>
           <button class="btn dark" data-act="end">จบสัปดาห์ ${r.week} และประมวลผล</button>
-          ${rush ? `<button class="btn" data-act="rush" ${r.rush_released ? 'disabled' : ''}>${r.rush_released ? 'ปล่อยงานด่วนแล้ว' : `ปล่อยงานด่วนวันพุธ (${rush.id} ${DESTS[rush.dest]} ${rush.tons} ตัน)`}</button>` : ''}
+          ${rushButton()}
           <details class="qr" ${S.qrOpen ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:600">คิวอาร์โค้ดเข้าห้อง (สำหรับทีมที่มาช้า)</summary><div style="margin-top:8px">${qrSVG(200)}</div></details>
           <div class="grid2"><button class="btn" data-act="plus">เพิ่ม 1 นาที</button><button class="btn" data-act="pause">${r.paused_left != null ? 'เดินเวลาต่อ' : 'หยุดเวลา'}</button></div>
         </div>
-        ${eventCards(r.week)}
+        ${eventCards(r.week, weekCardIds(r, r.week))}
       </section></div>`;
   } else if (r.phase === 'reveal') {
     body = revealView();
@@ -176,8 +185,7 @@ function render() {
       </section>
       <section style="display:flex;flex-direction:column;gap:14px">
         <div class="card pad lb"><div class="top"><h2 class="grow" style="font-size:21px">กำไรสะสม</h2><span class="small muted">กดที่ทีมเพื่อดูรายละเอียด</span></div><div id="race">${raceHTML(raceRows())}</div></div>
-        ${EVENTS[r.week]?.risk ? flipCardHTML(r.week, !!(S.results.find(x => x.week === r.week)?.data?.riskHit)) : ''}
-        ${EVENTS[r.week]?.known ? eventCards(r.week).split('<div class="event" style="background:#FFE7A3">')[0] : ''}
+        ${eventCards(r.week, weekCardIds(r, r.week), S.results.find(x => x.week === r.week)?.data?.events || [])}
         <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><p style="margin:0">ให้แต่ละทีมดูผลบนเครื่องตัวเอง แล้วกดไปต่อเมื่อพร้อม</p>
         ${last ? '<button class="btn red big" data-act="finish">จบเกมและเปิดช่วงสรุป</button>' : `<button class="btn red big" data-act="next">เริ่มสัปดาห์ ${r.week + 1}</button>`}</div>
       </section></div>`;
@@ -210,33 +218,74 @@ function afterRender() {
     S.fx.stop = runReplay(replayItems(), r.week, { onDone: () => runRace($('#race'), rows) });
   }
   if (r.phase === 'reveal') {
-    const rv = r.reveal || {};
-    const flipped = rv.hit === true || rv.hit === false;
-    if (!S.fx['wheel' + r.week]) { S.fx['wheel' + r.week] = true; S.fx.revealAt = Date.now(); runWheel($('#wheel'), rv.team_id); }
-    else { const el = document.querySelector(`#wheel [data-id="${rv.team_id}"]`); el && el.classList.add('win'); }
-    if (flipped && !S.fx['flip' + r.week]) {
-      S.fx['flip' + r.week] = true;
-      const c = document.querySelector('.fcard'); if (c) { c.classList.remove('flipped'); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('flipped'))); }
+    const outs = cardOutcomes(r, r.week, S.bids) || [];
+    if (!S.fx['wheel' + r.week]) {
+      S.fx['wheel' + r.week] = true; S.fx.revealAt = Date.now();
+      const ids = outs.map(c => c.team_id);
+      const spin = (i) => { if (i >= ids.length) return; runWheel($('#wheel'), ids[i], 2600, () => setTimeout(() => { document.querySelectorAll('#wheel .wslot').forEach(x => x.classList.remove('on')); ids.slice(0, i + 1).forEach(id => document.querySelector(`#wheel [data-id="${id}"]`)?.classList.add('win')); spin(i + 1); }, 500)); };
+      spin(0);
+    } else outs.forEach(c => document.querySelector(`#wheel [data-id="${c.team_id}"]`)?.classList.add('win'));
+    S.fx.flipped ||= {};
+    for (const c of outs) if ((c.hit === true || c.hit === false) && !S.fx.flipped[r.week + c.id]) {
+      S.fx.flipped[r.week + c.id] = true;
+      const el = document.querySelector(`.fcard[data-card="${c.id}"]`);
+      if (el) { el.classList.remove('flipped'); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('flipped'))); }
     }
-    if (!flipped && !S.fx.hostTimer) S.fx.hostTimer = setTimeout(() => { S.fx.hostTimer = null; const b = $('[data-act=hostflip]'); if (b) { b.disabled = false; b.textContent = 'อาจารย์เปิดการ์ดแทน'; } }, Math.max(0, 23000 - (Date.now() - (S.fx.revealAt || Date.now()))));
+    if (!S.fx.hostTimer && outs.some(c => c.hit == null)) S.fx.hostTimer = setTimeout(() => { S.fx.hostTimer = null; S.sig = ''; render(); }, Math.max(0, 23500 - (Date.now() - (S.fx.revealAt || Date.now()))));
   }
   if (r.phase === 'ended' && !S.fx.ended) { S.fx.ended = true; confetti(); }
 }
 function revealView() {
-  const r = S.room, rv = r.reveal || {};
-  const t = S.teams.find(x => x.id === rv.team_id);
-  const flipped = rv.hit === true || rv.hit === false;
+  const r = S.room, outs = cardOutcomes(r, r.week, S.bids) || [];
+  const tname = (id) => S.teams.find(x => x.id === id)?.name || '';
+  const allDone = outs.length && outs.every(c => c.hit === true || c.hit === false);
   const waited = Date.now() - (S.fx.revealAt || Date.now()) > 23000;
-  return `<div class="board" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  return `<div class="board" style="grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)">
     <section class="card pad" style="display:flex;flex-direction:column;gap:14px">
       <h2 style="font-size:24px">สุ่มทีมที่จะเปิดการ์ดพยากรณ์</h2>${wheelHTML(S.teams)}
-      <p style="margin:0;font-weight:600">${t ? `${esc(t.name)} กดปุ่ม "เปิดการ์ด" บนเครื่องของทีม` : ''}</p>
+      <p style="margin:0;font-weight:600">ทีมที่ถูกเลือกกดปุ่ม "เปิดการ์ด" บนเครื่องของทีม</p>
+      ${allDone ? '<p class="h" style="margin:0;font-size:18px">เปิดครบแล้ว · กำลังประมวลผล…</p>' : `<button class="btn" data-act="hostflip" ${waited ? '' : 'disabled'}>${waited ? 'อาจารย์เปิดการ์ดที่เหลือแทน' : 'ถ้าทีมไม่กดภายใน 20 วินาที อาจารย์เปิดแทนได้'}</button>`}
     </section>
-    <section class="card pad" style="display:flex;flex-direction:column;gap:14px;justify-content:center">
-      ${flipCardHTML(r.week, flipped ? rv.hit : null, true)}
-      ${flipped ? `<p class="h" style="text-align:center;font-size:18px;margin:0">${rv.by === 'host' ? 'อาจารย์เปิดการ์ดแทน' : `${esc(t?.name || '')} เปิดการ์ดแล้ว`} · กำลังประมวลผล…</p>`
-        : `<button class="btn" data-act="hostflip" ${waited ? '' : 'disabled'}>${waited ? 'อาจารย์เปิดการ์ดแทน' : 'ถ้าทีมไม่กดภายใน 20 วินาที อาจารย์เปิดแทนได้'}</button>`}
-    </section></div>`;
+    <section class="card pad"><div class="fcards">${outs.map(c => flipCardHTML(c.id, c.hit, false, c.hit === true || c.hit === false ? (c.by === 'host' ? 'อาจารย์เปิดแทน' : 'เปิดโดย ' + esc(tname(c.by))) : 'คนเปิด: ' + esc(tname(c.team_id)))).join('')}</div></section></div>`;
+}
+
+// ---------- บอร์ดงานด่วน ----------
+const rushOrders = (w) => ORDERS.filter(o => o.rush && o.week === w);
+function rushButton() {
+  const r = S.room, g = game(r), list = rushOrders(r.week);
+  if (!list.length) return '';
+  const rb = g.rush && g.rush.week === r.week ? g.rush : null;
+  if (!rb) return `<button class="btn red" data-act="rush">เปิดบอร์ดงานด่วนวันพุธ (${list.length} งาน)</button>`;
+  if (!rb.closed) return `<button class="btn red" data-act="closebids">ปิดประมูลตอนนี้</button>`;
+  return '<button class="btn" disabled>ปิดประมูลแล้ว</button>';
+}
+function rushPanel() {
+  const r = S.room, g = game(r), rb = g.rush && g.rush.week === r.week ? g.rush : null;
+  if (!rb) return '';
+  const list = rushOrders(r.week);
+  const bids = S.bids.filter(b => !String(b.order_id).startsWith('card:'));
+  if (!rb.closed) {
+    const left = Math.max(0, Math.round((new Date(rb.until).getTime() - Date.now()) / 1000));
+    return `<div class="rushboard"><div class="top"><h2 class="grow" style="font-size:24px;color:#fff">บอร์ดงานด่วน · เปิดประมูล</h2><span class="chip timer" id="bidtimer" style="font-size:28px">${fmtClock(left)}</span></div>
+      <div class="small">แต่ละทีมเสนอค่าธรรมเนียมต่อตันได้ครั้งเดียว ราคาต่ำสุดที่ไม่เกินเพดานชนะ</div>
+      <div class="fcards">${list.map(o => `<div class="rushjob"><b class="h" style="font-size:18px">${o.id} · ${esc(DESTS[o.dest])} ${o.tons} ตัน</b>
+        <div class="small">${esc(CARGO[o.cargo])} · ถึงภายในวันที่ ${o.due} · เพดาน ${baht(o.revPerTon)}/ตัน</div>
+        <div style="font-weight:600">เสนอราคาแล้ว ${bids.filter(b => b.order_id === o.id).length} ทีม</div></div>`).join('')}</div></div>`;
+  }
+  return `<div class="rushboard"><h2 style="font-size:24px;color:#fff">ผลประมูลงานด่วน</h2>
+    <div class="fcards">${list.map(o => {
+      const rows = bids.filter(b => b.order_id === o.id).map(b => ({ team: S.teams.find(t => t.id === b.team_id) || { id: b.team_id, name: '?', color: '#999' }, price: Number(b.price), valid: Number(b.price) > 0 && Number(b.price) <= o.revPerTon }))
+        .sort((a, b) => b.price - a.price);
+      const w = (rb.winners || {})[o.id];
+      return `<div class="rushjob"><b class="h" style="font-size:18px">${o.id} · ${esc(DESTS[o.dest])} ${o.tons} ตัน</b><div class="small">เพดาน ${baht(o.revPerTon)}/ตัน</div>${bidRevealHTML(o, rows, w && w.team_id)}</div>`;
+    }).join('')}</div></div>`;
+}
+async function closeBids() {
+  const r = await db.getRoom(code), g = game(r);
+  if (!g.rush || g.rush.closed) return;
+  const bids = (await db.listBids(S.teams.map(t => t.id), r.week)).filter(b => !String(b.order_id).startsWith('card:'));
+  const winners = E.bidWinners(bids, r.week);
+  await db.updateRoom(code, { reveal: { ...g, rush: { ...g.rush, closed: true, winners } } });
 }
 
 // ---------- ช่วงสรุป ----------
@@ -322,7 +371,7 @@ function renderTeam() {
       body = `${kpiRow(w.data, `สัปดาห์ ${w.week} · กำไรสะสม ${baht(w.cumulative)}`)}
         <div class="small muted">${SHIP_NOTE}</div>
         <div class="small" style="font-weight:600">${summaryLine(w.data)} · ทีมคำนวณค่าขนส่งเอง ${ec.tried} จาก ${ec.shipped} เที่ยว ถูกต้อง ${ec.ok} เที่ยว</div>
-        ${EVENTS[w.week]?.risk ? `<div class="small">การ์ดพยากรณ์สัปดาห์นี้: <b>${w.data.riskHit ? 'เกิดขึ้นจริง' : 'ไม่เกิด'}</b></div>` : ''}
+        ${(w.data.events || []).length ? `<div class="small">การ์ดพยากรณ์สัปดาห์นี้: ${(w.data.events || []).map(e => `${esc(cardById(e.id)?.title || e.id)} <b>${e.hit ? 'เกิดขึ้นจริง' : 'ไม่เกิด'}</b>`).join(' · ')}</div>` : ''}
         ${modeBar(w.data)}${resultTable(w.data)}`;
     }
   }
@@ -372,27 +421,38 @@ document.addEventListener('click', async e => {
   const r = S.room;
   S.busy = true; S.err = '';
   try {
-    if (act === 'start') await db.updateRoom(code, { phase: 'planning', week: 1, deadline: inMin(mins(1)), paused_left: null, rush_released: false });
-    if (act === 'rush') await db.updateRoom(code, { rush_released: true });
+    if (act === 'start') {
+      const base = { phase: 'planning', week: 1, deadline: inMin(mins(1)), paused_left: null, rush_released: false };
+      try { await db.updateRoom(code, { ...base, reveal: { deck: E.drawDeck(), used: [] } }); }
+      catch (err) { await db.updateRoom(code, base); S.err = 'ยังไม่ได้รัน SQL อัปเดต (supabase-update-2.sql) เกมจึงไม่มีการ์ดพยากรณ์และบอร์ดประมูล'; }
+    }
+    if (act === 'rush') {
+      const g = game(r), until = new Date(Date.now() + 120000).toISOString();
+      const more = r.paused_left != null ? { paused_left: r.paused_left + 180 } : { deadline: new Date(Math.max(Date.now(), new Date(r.deadline || Date.now()).getTime()) + 180000).toISOString() };
+      await db.updateRoom(code, { rush_released: true, ...more, reveal: { ...g, rush: { week: r.week, until, closed: false, winners: {} } } });
+    }
+    if (act === 'closebids') await closeBids();
     if (act === 'plus') await db.updateRoom(code, r.paused_left != null ? { paused_left: r.paused_left + 60 } : { deadline: new Date(new Date(r.deadline).getTime() + 60000).toISOString() });
     if (act === 'pause') await db.updateRoom(code, r.paused_left != null ? { deadline: new Date(Date.now() + r.paused_left * 1000).toISOString(), paused_left: null } : { paused_left: Math.max(0, Math.floor(secondsLeft(r))), deadline: null });
     if (act === 'end') {
       const missing = S.teams.length - S.subs.length;
       if (missing > 0 && !confirm(`ยังมี ${missing} ทีมที่ยังไม่ส่งแผน งานที่ยังไม่ได้บันทึกจะถูกเลื่อนไปสัปดาห์หน้า จบสัปดาห์เลยไหม`)) { S.busy = false; return; }
-      if (EVENTS[r.week]?.risk && S.teams.length) {
-        const used = (r.reveal && r.reveal.used) || [];
-        const pick = pickRevealTeam(S.teams, used);
-        try {
-          await db.updateRoom(code, { phase: 'reveal', deadline: null, paused_left: null, reveal: { week: r.week, team_id: pick.id, used: [...used, pick.id], hit: null } });
-        } catch (err) {
-          // ยังไม่ได้เพิ่มคอลัมน์ reveal: ประมวลผลแบบเดิม
-          await endWeek();
-          S.err = 'ข้ามการเปิดการ์ดเพราะฐานข้อมูลยังไม่มีคอลัมน์ reveal (รัน SQL ที่ส่งให้ใน Supabase แล้วจะใช้ได้)';
-        }
-      } else await endWeek();
+      const g = game(r);
+      if (g.rush && g.rush.week === r.week && !g.rush.closed) await closeBids();
+      const cards = weekCardIds(r, r.week);
+      if (cards.length && S.teams.length) {
+        const g2 = game(await db.getRoom(code));
+        const who = pickRevealTeams(S.teams, g2.used || [], cards.length);
+        await db.updateRoom(code, { phase: 'reveal', deadline: null, paused_left: null, reveal: { ...g2, used: [...(g2.used || []), ...who], flip: { week: r.week, cards: cards.map((id, i) => ({ id, team_id: who[i], hit: null })) } } });
+      } else await endWeek([]);
     }
     if (act === 'hostflip') {
-      const rv = r.reveal; if (rv && rv.hit == null) await db.updateRoom(code, { reveal: { ...rv, hit: Math.random() < EVENTS[r.week].risk.prob, by: 'host' } });
+      const g = game(r);
+      if (g.flip) {
+        const outs = cardOutcomes(r, r.week, S.bids);
+        const cards = g.flip.cards.map(c => { const o = outs.find(x => x.id === c.id); return o && (o.hit === true || o.hit === false) ? c : { ...c, hit: Math.random() < cardById(c.id).prob }; });
+        await db.updateRoom(code, { reveal: { ...g, flip: { ...g.flip, cards } } });
+      }
     }
     if (act === 'skip') { S.fx.stop && S.fx.stop(); S.busy = false; return; }
     if (act === 'replay') { S.fx[r.phase + r.week] = false; render(); S.busy = false; return; }
@@ -404,18 +464,18 @@ document.addEventListener('click', async e => {
   await refresh();
 });
 
-async function endWeek(forcedHit) {
+async function endWeek(events = []) {
   const r = S.room, week = r.week;
   const ids = S.teams.map(t => t.id);
   const plans = await db.getPlans(ids, week);
   const all = await db.listResults(ids);
   const rows = [];
-  const risk = EVENTS[week]?.risk;
-  const riskHit = risk ? (forcedHit === true || forcedHit === false ? forcedHit : Math.random() < risk.prob) : false;
+  const g = game(await db.getRoom(code));
+  const winners = g.rush && g.rush.week === week ? g.rush.winners || {} : {};
   for (const t of S.teams) {
     const prev = all.find(x => x.team_id === t.id && x.week === week - 1);
-    const orders = E.teamOrdersForWeek(week, r.rush_released, prev ? prev.data : null);
-    const res = E.computeWeek({ week, orders, plans: plans.filter(p => p.team_id === t.id), isLastWeek: week >= RULES.weeks, riskHit });
+    const orders = E.teamOrdersForWeek(week, E.wonFor(winners, t.id), prev ? prev.data : null);
+    const res = E.computeWeek({ week, orders, plans: plans.filter(p => p.team_id === t.id), isLastWeek: week >= RULES.weeks, events });
     rows.push({ team_id: t.id, week, data: res, week_cost: res.total, cumulative: (prev ? Number(prev.cumulative) : 0) + res.total });
   }
   await db.saveResults(rows);
