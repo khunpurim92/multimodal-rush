@@ -12,15 +12,17 @@
 </head>
 <body>
 <div class="wrap" id="app"><p>กำลังโหลด…</p></div>
+<dialog class="teamdlg" id="teamdlg" aria-label="รายละเอียดทีม"><div id="teambody"></div></dialog>
 <script type="module">
 import { db, hashPin } from './js/db.js';
 import { ORDERS, EVENTS, DESTS, RULES } from './js/data.js';
 import * as E from './js/engine.js';
 import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML } from './js/common.js';
 import { HERO_WIDE } from './js/hero.js';
+import { resultTable, modeBar, kpiRow, estCheck, summaryLine, SHIP_NOTE } from './js/report.js';
 
 const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
-const S = { room: null, teams: [], results: [], subs: [], busy: false, err: '' };
+const S = { room: null, teams: [], results: [], subs: [], busy: false, err: '', view: null };
 
 if (!code) createView(); else start();
 
@@ -96,7 +98,7 @@ function header() {
   }).join('');
   const timer = r.phase === 'planning' ? `<div class="chip timer" id="timer" style="font-size:44px;padding:6px 22px">${fmtClock(secondsLeft(r))}</div>` : '';
   return `<header class="top"><div class="grow" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px">${logo('m')}<span class="small" style="font-weight:600">ห้อง ${esc(code)} · ${S.teams.length} ทีม</span></div>
-    <div class="weeks">${weeks}</div>${timer}</header>${mockBanner()}${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}`;
+    <div class="weeks">${weeks}</div>${timer}<button class="chip noprint" style="border:none;cursor:pointer" data-act="newroom">ห้องใหม่</button></header>${mockBanner()}${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}`;
 }
 
 function board(showSubs) {
@@ -107,8 +109,9 @@ function board(showSubs) {
   return st.map((t, i) => {
     const wk = t.weeks.find(w => w.week === S.room.week);
     const status = showSubs ? (subIds.has(t.id) ? '<span class="tag ok">ส่งแผนแล้ว</span>' : '<span class="tag idle">กำลังวางแผน</span>') : wk ? `<span class="tag ${wk.week_cost >= 0 ? 'ok' : 'bad'}">สัปดาห์นี้ ${baht(wk.week_cost)}</span>` : '';
-    return `<div class="lbrow"><span class="rk">${i + 1}</span><span class="sw" style="background:${t.color}"></span>
-      <div class="mid"><div class="nm"><span>${esc(t.name)}</span><span style="${t.cumulative < 0 ? 'color:#B42A17' : ''}">${baht(t.cumulative)}</span></div><div class="bar"><i style="width:${Math.round(Math.abs(t.cumulative) / max * 100)}%;background:${t.cumulative < 0 ? 'repeating-linear-gradient(45deg,' + t.color + ' 0 6px,#fff 6px 9px)' : t.color}"></i></div></div>${status}</div>`;
+    const has = t.weeks.length > 0;
+    return `<div class="lbrow${has ? ' click' : ''}" ${has ? `data-team="${t.id}" role="button" tabindex="0" aria-label="ดูรายละเอียดทีม ${esc(t.name)}"` : ''}><span class="rk">${i + 1}</span><span class="sw" style="background:${t.color}"></span>
+      <div class="mid"><div class="nm"><span>${esc(t.name)}</span><span class="${t.cumulative < 0 ? 'money-out' : 'money-in'}">${baht(t.cumulative)}</span></div><div class="bar"><i style="width:${Math.round(Math.abs(t.cumulative) / max * 100)}%;background:${t.cumulative < 0 ? 'repeating-linear-gradient(45deg,' + t.color + ' 0 6px,#fff 6px 9px)' : t.color}"></i></div></div>${status}</div>`;
   }).join('');
 }
 
@@ -151,7 +154,7 @@ function render() {
   } else if (r.phase === 'results') {
     const last = r.week >= RULES.weeks;
     body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
-      <section class="card pad lb"><h2 style="font-size:23px">ผลหลังจบสัปดาห์ ${r.week}</h2>${board(false)}</section>
+      <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:23px">ผลหลังจบสัปดาห์ ${r.week}</h2><span class="small muted">กดที่ทีมเพื่อดูรายละเอียด</span></div>${board(false)}</section>
       <section style="display:flex;flex-direction:column;gap:14px">
         ${eventCards(r.week, EVENTS[r.week]?.risk ? !!(S.results.find(x => x.week === r.week)?.data?.riskHit) : undefined)}
         <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><p style="margin:0">ให้แต่ละทีมดูผลบนเครื่องตัวเอง แล้วกดไปต่อเมื่อพร้อม</p>
@@ -202,16 +205,95 @@ function debrief() {
     <div class="event"><b class="h" style="font-size:17px">ประเด็นให้ทีมเล่าตอนนำเสนอ</b>
       <div>ทีมที่กำไรสูงสุดยอมจ่ายแพงเพื่อส่งให้ทัน หรือยอมส่งช้าตรงไหน และคิดอย่างไรว่าคุ้ม</div>
       <div>เมื่อเรือหรือรถบริษัทไม่พอ แต่ละทีมเลือกว่างานไหนได้ก่อนอย่างไร และรับมือการ์ดพยากรณ์อย่างไร</div></div>
-    <section class="card pad lb"><h2 style="font-size:20px">อันดับสุดท้าย</h2>${board(false)}</section>
-    <div><button class="btn dark" data-act="csv">ดาวน์โหลดผลทั้งห้อง (CSV)</button></div>`;
+    <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:20px">อันดับสุดท้าย</h2><span class="small muted">กดที่ทีมเพื่อดูรายละเอียดรายสัปดาห์</span></div>${board(false)}</section>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn dark" data-act="csv">ดาวน์โหลดผลทั้งห้อง (CSV)</button><button class="btn red" data-act="newroom">สร้างห้องใหม่</button></div>`;
 }
+
+// ---------- รายละเอียดทีม ----------
+function openTeam(id, tab) {
+  const st = standings(S.teams, S.results);
+  const t = st.find(x => x.id === id); if (!t) return;
+  S.view = { id, tab: tab ?? (t.weeks.length ? t.weeks[t.weeks.length - 1].week : 'all') };
+  renderTeam();
+  const d = $('#teamdlg'); if (!d.open) d.showModal();
+}
+function renderTeam() {
+  if (!S.view) return;
+  const st = standings(S.teams, S.results);
+  const i = st.findIndex(x => x.id === S.view.id); const t = st[i]; if (!t) return;
+  const weeks = t.weeks.slice().sort((a, b) => a.week - b.week);
+  if (S.view.tab !== 'all' && !weeks.some(w => w.week === S.view.tab)) S.view.tab = weeks.length ? weeks[weeks.length - 1].week : 'all';
+  const tab = S.view.tab;
+  const tabs = weeks.map(w => `<button class="tabb ${tab === w.week ? 'on' : ''}" data-tab="${w.week}">สัปดาห์ ${w.week}</button>`).join('') + `<button class="tabb ${tab === 'all' ? 'on' : ''}" data-tab="all">รวมทั้งเกม</button>`;
+  let body = '';
+  if (tab === 'all') {
+    const sum = (k) => weeks.reduce((s, w) => s + (w.data[k] || 0), 0);
+    const tot = { revenue: sum('revenue'), cost: sum('cost'), penalty: sum('penalty'), holding: sum('holding'), total: t.cumulative };
+    const max = Math.max(1, ...weeks.map(w => Math.abs(w.week_cost)));
+    const bars = weeks.map(w => {
+      const pos = w.week_cost >= 0, h = Math.round(Math.abs(w.week_cost) / max * 100);
+      return `<div class="wbar"><div class="wv ${pos ? 'money-in' : 'money-out'}">${baht(w.week_cost)}</div><div class="wcol"><i style="height:${h}%;background:${pos ? '#238A30' : '#C9361F'}"></i></div><div class="small">สัปดาห์ ${w.week}</div></div>`;
+    }).join('');
+    const ec = weeks.reduce((a, w) => { const c = estCheck(w.data); return { tried: a.tried + c.tried, ok: a.ok + c.ok, shipped: a.shipped + c.shipped }; }, { tried: 0, ok: 0, shipped: 0 });
+    const rows = weeks.map(w => `<tr><th scope="row">สัปดาห์ ${w.week}</th><td class="money-in">+${baht(w.data.revenue)}</td><td class="money-out">${baht(-w.data.cost)}</td><td class="money-out">${baht(-(w.data.penalty + w.data.holding))}</td><td class="${w.week_cost < 0 ? 'money-out' : 'money-in'}" style="font-weight:700">${baht(w.week_cost)}</td><td>${baht(w.cumulative)}</td><td>${w.data.onTime} จาก ${w.data.orderCount}</td></tr>`).join('');
+    body = `${kpiRow(tot, 'รวมทั้งเกม')}
+      <section class="card pad"><h3 style="font-size:17px;margin-bottom:8px">กำไรรายสัปดาห์</h3><div class="wbars">${bars}</div></section>
+      <div class="small" style="font-weight:600">ทีมคำนวณค่าขนส่งเอง ${ec.tried} จาก ${ec.shipped} เที่ยว · ถูกต้อง ${ec.ok} เที่ยว</div>
+      <section class="card tbl"><table class="t" style="min-width:720px"><thead><tr><th scope="col">สัปดาห์</th><th scope="col">ค่าจ้าง</th><th scope="col">ค่าขนส่ง</th><th scope="col">ค่าปรับ/ค่าเก็บ</th><th scope="col">กำไร</th><th scope="col">กำไรสะสม</th><th scope="col">ถึงตรงเวลา</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  } else {
+    const w = weeks.find(x => x.week === tab);
+    if (w) {
+      const ec = estCheck(w.data);
+      body = `${kpiRow(w.data, `สัปดาห์ ${w.week} · กำไรสะสม ${baht(w.cumulative)}`)}
+        <div class="small muted">${SHIP_NOTE}</div>
+        <div class="small" style="font-weight:600">${summaryLine(w.data)} · ทีมคำนวณค่าขนส่งเอง ${ec.tried} จาก ${ec.shipped} เที่ยว ถูกต้อง ${ec.ok} เที่ยว</div>
+        ${EVENTS[w.week]?.risk ? `<div class="small">การ์ดพยากรณ์สัปดาห์นี้: <b>${w.data.riskHit ? 'เกิดขึ้นจริง' : 'ไม่เกิด'}</b></div>` : ''}
+        ${modeBar(w.data)}${resultTable(w.data)}`;
+    }
+  }
+  const prev = st[(i - 1 + st.length) % st.length], next = st[(i + 1) % st.length];
+  $('#teambody').innerHTML = `<div class="top" style="gap:10px">
+      <span style="width:40px;height:40px;border-radius:10px;background:${t.color};flex:none"></span>
+      <div class="grow"><div class="small" style="font-weight:600">อันดับ ${i + 1} จาก ${st.length}</div><h2 style="font-size:24px">${esc(t.name)} · <span class="${t.cumulative < 0 ? 'money-out' : 'money-in'}">${baht(t.cumulative)}</span></h2></div>
+      <div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn" data-team-go="${prev.id}" ${st.length < 2 ? 'disabled' : ''}>‹ ทีมก่อนหน้า</button>
+        <button class="btn" data-team-go="${next.id}" ${st.length < 2 ? 'disabled' : ''}>ทีมถัดไป ›</button>
+        <button class="btn dark" data-team-print>พิมพ์หรือบันทึกเป็น PDF</button>
+        <button class="btn" data-team-close>ปิด</button></div></div>
+    <div class="tabs noprint" role="tablist">${tabs}</div>
+    <div style="display:flex;flex-direction:column;gap:12px">${body}</div>`;
+}
+$('#teamdlg').addEventListener('click', e => {
+  const tb = e.target.closest('[data-tab]');
+  if (tb) { S.view.tab = tb.dataset.tab === 'all' ? 'all' : Number(tb.dataset.tab); renderTeam(); return; }
+  const go = e.target.closest('[data-team-go]');
+  if (go) { const cur = S.view.tab; openTeam(go.dataset.teamGo, cur); return; }
+  if (e.target.closest('[data-team-print]')) { window.print(); return; }
+  if (e.target.closest('[data-team-close]') || e.target === e.currentTarget) $('#teamdlg').close();
+});
+$('#teamdlg').addEventListener('close', () => { S.view = null; });
+document.addEventListener('keydown', e => {
+  const row = e.target.closest?.('[data-team]');
+  if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTeam(row.dataset.team); }
+});
 
 // ---------- คำสั่ง ----------
 const mins = (w) => RULES.roundMinutes[w - 1] || 8;
 const inMin = (m) => new Date(Date.now() + m * 60000).toISOString();
 
 document.addEventListener('click', async e => {
+  const row = e.target.closest('#app [data-team]');
+  if (row) { openTeam(row.dataset.team); return; }
   const act = e.target.closest('[data-act]')?.dataset.act; if (!act || S.busy) return;
+  if (act === 'newroom') {
+    const r = S.room;
+    const playing = r && r.phase !== 'ended' && r.phase !== 'lobby';
+    const msg = playing
+      ? `ห้อง ${code} ยังเล่นอยู่ (สัปดาห์ ${r.week}) ถ้าออกไปสร้างห้องใหม่ เวลาของห้องนี้จะไม่ถูกควบคุม แต่ข้อมูลยังอยู่ กลับมาได้ที่ลิงก์ host.html?room=${code}\n\nออกไปสร้างห้องใหม่เลยไหม`
+      : `ไปหน้าสร้างห้องใหม่ ห้อง ${code} ยังเปิดดูผลได้ที่ลิงก์ host.html?room=${code}`;
+    if (confirm(msg)) location.href = location.pathname;
+    return;
+  }
   const r = S.room;
   S.busy = true; S.err = '';
   try {
