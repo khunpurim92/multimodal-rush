@@ -16,7 +16,7 @@
 import { db, hashPin } from './js/db.js';
 import { ORDERS, EVENTS, DESTS, RULES } from './js/data.js';
 import * as E from './js/engine.js';
-import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards } from './js/common.js';
+import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML } from './js/common.js';
 import { HERO_WIDE } from './js/hero.js';
 
 const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
@@ -131,7 +131,8 @@ function render() {
         </div>
       </section>
       <section style="display:flex;flex-direction:column;gap:14px"><div class="card" style="overflow:hidden">${HERO_WIDE}</div>
-        <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>เริ่มเกม สัปดาห์ 1</button></section></div>`;
+        <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>เริ่มเกม สัปดาห์ 1</button></section></div>
+      <section class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">กติกาโดยย่อ</h2>${rulesHTML()}</section>`;
   } else if (r.phase === 'planning') {
     const rush = ORDERS.find(o => o.week === r.week && o.rush);
     const subN = S.subs.length;

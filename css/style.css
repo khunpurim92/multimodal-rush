@@ -124,3 +124,23 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:60
   .timer{font-size:19px}
   .code{font-size:44px}
 }
+
+/* แผนที่จริง */
+.gmap-wrap{position:relative}
+.gmap{touch-action:none;cursor:grab;height:min(68vh,620px);background:#2F96E8}
+.gmap:active{cursor:grabbing}
+.gmap text{font-family:Kanit,sans-serif}
+.gmap-ctl{position:absolute;top:10px;right:10px;display:flex;gap:6px}
+.gmap-ctl .btn{padding:8px 12px;min-width:44px;min-height:44px;background:#fff;box-shadow:0 4px 0 rgba(30,90,150,.2)}
+.gmap-hint{margin-top:6px}
+
+/* กติกา */
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.rules .rbox{background:var(--soft);border-radius:14px;padding:12px 14px}
+.rules h3{font-size:16px;margin-bottom:6px}
+.rules ul{margin:0;padding-left:18px;font-size:14px;line-height:1.55}
+.money-in{color:#1F7A2C}.money-out{color:#B42A17}
+.kpi.in{background:#E3F5DF}.kpi.out{background:#FFE5DF}
+dialog.rulesdlg{border:none;border-radius:18px;max-width:1000px;width:calc(100% - 24px);padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog.rulesdlg::backdrop{background:rgba(20,30,50,.45)}
+dialog.rulesdlg .rules{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}

@@ -1,4 +1,4 @@
-import { MODES, MODE_ORDER, NODES, ROUTES, RULES, CARGO, DESTS, EVENTS } from './data.js';
+import { MODES, MODE_ORDER, NODES, ROUTES, RULES, CARGO, DESTS, EVENTS, LINES } from './data.js';
 import { MOCK } from './db.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,7 +44,8 @@ export function modeCards() {
   return MODE_ORDER.map(k => {
     const m = MODES[k];
     const rate = m.unit === 'truck' ? `${m.rate} ฿/คัน/กม.` : m.unit === 'container' ? `${m.rate} ฿/ตู้/กม.` : `${m.rate} ฿/ตัน/กม.`;
-    const cap = m.unit === 'truck' ? `รถบริษัท ${m.fleet} คัน` : m.unit === 'container' ? `${m.cap} ตู้` : m.cap == null ? 'ไม่จำกัด' : `${m.cap} ตัน`;
+    const lineCaps = Object.values(LINES).filter(l => l.mode === k).map(l => `${l.name.replace(MODES[k].name, '').replace('รถไฟ', '').trim() || l.name} ${l.cap} ${m.unit === 'container' ? 'ตู้' : 'ตัน'}`);
+    const cap = m.unit === 'truck' ? `รถบริษัท ${m.fleet} คัน` : lineCaps.length ? lineCaps.join('<br>') : m.cap == null ? 'ไม่จำกัด' : `${m.cap} ตัน`;
     return `<div class="mcard"><div class="mcard-top" style="background:${m.color};color:${m.ink}"><b>${m.name}</b><span>${m.short}</span></div>
       <div class="mcard-body">
         <div class="row"><span>ค่าขนส่ง</span><b>${rate}</b></div>
@@ -52,12 +53,40 @@ export function modeCards() {
         ${m.unitTons ? `<div class="row"><span>บรรทุก</span><b>${m.unitTons} ตัน/${m.unit === 'truck' ? 'คัน' : 'ตู้'}</b></div>` : ''}
         <div class="row"><span>ความเร็ว</span><b>${m.speed ? num(m.speed) + ' กม./วัน' : 'ถึงใน 1 วัน'}</b></div>
         <div class="row"><span>วันออก</span><b>${m.daysText}</b></div>
-        <div class="row last"><span>ความจุ/สัปดาห์</span><b>${cap}</b></div>
+        <div class="row last"><span>ความจุ/สัปดาห์</span><b style="text-align:right">${cap}</b></div>
         <div class="mnote">${m.note}</div>
       </div></div>`;
   }).join('');
 }
 export const rulesLine = () => `ได้ค่าจ้างเมื่อส่งของ · ส่งช้าหักค่าจ้าง ${RULES.latePct.general * 100}% ต่อวัน (ของสด ${RULES.latePct.perishable * 100}%, สินค้ามูลค่าสูง ${RULES.latePct.highvalue * 100}%) · ของสดเดินทางเกินกำหนด: ไม่ได้ค่าจ้างและชดเชยอีก ${RULES.spoilClaim * 100}% · ขนถ่าย/เปลี่ยนโหมด ${RULES.transferCost} ฿/ตัน +${RULES.transferDays} วัน ต่อจุด (เส้นทางเครื่องบินไม่เสียวัน) · ข้ามแดน ${RULES.borderCost} ฿/ตัน +${RULES.borderDays} วัน ต่อด่าน · เลื่อนส่ง ${RULES.holdingPerDay} ฿/ตัน/วัน · จบเกมยังไม่ส่ง ชดเชย ${RULES.unshippedClaim * 100}% ของค่าจ้าง`;
+
+export function rulesHTML() {
+  const pct = (v) => Math.round(v * 100) + '%';
+  const rd = MODES.road;
+  const ex = 2 * 700 * rd.rate;
+  return `<div class="rules">
+    <div class="rbox"><h3>เป้าหมาย</h3><ul>
+      <li>ทำ<b>กำไรสะสม</b>ให้มากที่สุดใน ${RULES.weeks} สัปดาห์</li>
+      <li>ทุกงานเริ่มที่กรุงเทพฯ ไปปลายทางในไทย อาเซียน และจีน</li>
+      <li>งานใหม่เข้ามาทุกวันจันทร์ งานด่วนเข้ามาวันพุธในสัปดาห์ 3–4</li></ul></div>
+    <div class="rbox"><h3>เงินเข้า–ออก</h3><ul>
+      <li class="money-in"><b>รายได้:</b> ค่าจ้างต่อตัน × ตันที่ส่ง ได้ทันทีเมื่อส่งออก</li>
+      <li class="money-out"><b>ค่าขนส่ง:</b> ค่ารถ/ตู้/ตัน × กม. + ขนถ่าย ${RULES.transferCost} ฿/ตัน/จุด + ข้ามแดน ${RULES.borderCost} ฿/ตัน/ด่าน</li>
+      <li class="money-out"><b>ส่งช้า:</b> หักค่าจ้าง ${pct(RULES.latePct.general)} ต่อวัน (ของสด ${pct(RULES.latePct.perishable)}, มูลค่าสูง ${pct(RULES.latePct.highvalue)})</li>
+      <li class="money-out"><b>เลื่อนไปสัปดาห์หน้า:</b> ค่าเก็บ ${RULES.holdingPerDay} ฿/ตัน/วัน และยังต้องส่งตามกำหนดเดิม</li>
+      <li>ตัวอย่าง: เชียงใหม่ 40 ตันด้วยรถบรรทุก = 2 คัน × 700 กม. × ${rd.rate} = ${baht(ex)}</li></ul></div>
+    <div class="rbox"><h3>ข้อกำหนด</h3><ul>
+      <li>รถบรรทุกคิด<b>เต็มคัน</b> ${rd.unitTons} ตัน รถบริษัท ${rd.fleet} คัน/สัปดาห์ เกินนั้นเช่า ${rd.hiredRate} ฿/คัน/กม.</li>
+      <li>เรือข้ามประเทศคิด<b>เต็มตู้</b> ${MODES.ocean.unitTons} ตัน ออกวันพฤหัสฯ ตกรอบรอสัปดาห์หน้า</li>
+      <li>ที่ว่างรถไฟและเรือแยกตามสาย ดูได้ในแผงวางแผน</li>
+      <li>วันถึง = วันออก + วิ่ง + 1 วัน/จุดขนถ่าย + 2 วัน/ด่าน</li>
+      <li>ของสดเดินทางเกินกำหนด = เสียหาย ไม่ได้ค่าจ้างและชดเชยอีก ${pct(RULES.spoilClaim)} · สินค้าหนักห้ามบิน</li></ul></div>
+    <div class="rbox"><h3>หนึ่งสัปดาห์เล่นอย่างไร</h3><ul>
+      <li>เลือกงาน → ดูแผนที่ → เลือกเส้นทาง ใส่ตัน แล้วกด<b>บันทึก</b> (แบ่ง 2 เส้นทาง หรือเลื่อนบางส่วนได้)</li>
+      <li>กด<b>ส่งแผนทั้งสัปดาห์</b>ก่อนหมดเวลา</li>
+      <li>การ์ดเหตุการณ์มี 2 แบบ: <b>รู้ล่วงหน้า</b> ใช้คำนวณได้เลย กับ<b>พยากรณ์</b> ที่บอกแค่โอกาส ผลจริงเปิดตอนจบสัปดาห์</li></ul></div>
+  </div>`;
+}
 
 export function eventCards(week, riskHit) {
   const ev = EVENTS[week]; if (!ev) return '';

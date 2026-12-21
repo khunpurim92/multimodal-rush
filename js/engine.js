@@ -1,5 +1,5 @@
 // ตัวคำนวณเกม: ไม่มีการติดต่อฐานข้อมูล ทดสอบได้ด้วย node
-import { RULES, MODES, ROUTES, ORDERS, EVENTS, DAY_NAMES } from './data.js';
+import { RULES, MODES, ROUTES, ORDERS, EVENTS, DAY_NAMES, LINES } from './data.js';
 
 export const weekStart = (w) => (w - 1) * 7 + 1;
 export const weekEnd = (w) => w * 7;
@@ -20,6 +20,11 @@ export function scheduleMode(route) {
   const leg = route.legs.find(l => l[0] !== 'road');
   return leg ? leg[0] : 'road';
 }
+// ที่ว่างของแต่ละช่วงทาง: key = 'rail:north' หรือ 'air' ฯลฯ, cap null = ไม่จำกัด
+export const legKey = (leg) => leg[2] ? leg[0] + ':' + leg[2] : leg[0];
+export const capOf = (key) => LINES[key] ? LINES[key].cap : (MODES[key] ? MODES[key].cap : null);
+export const capName = (key) => LINES[key] ? LINES[key].name : (MODES[key.split(':')[0]]?.name || key);
+export const routeKeys = (route) => [...new Set(route.legs.map(legKey))];
 export const units = (mode, tons) => MODES[mode].unitTons ? Math.ceil(tons / MODES[mode].unitTons) : tons;
 
 export function routeTransitDays(route, week, riskHit = false) {
@@ -65,7 +70,7 @@ export function teamOrdersForWeek(week, rushReleased, prevResult) {
  */
 export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }) {
   const ev = EVENTS[week] || {};
-  const capUsed = { rail: 0, coastal: 0, ocean: 0, air: 0 };
+  const capUsed = {};
   const ships = [];
   const lines = [];
   const backlog = [];
@@ -84,16 +89,13 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
       const note = [];
       const blocked = routeBlockReason(route, order);
       if (blocked) { note.push(blocked); tons = 0; }
-      for (const m of routeModes(route)) {
-        const cap = MODES[m].cap;
+      for (const k of routeKeys(route)) {
+        const cap = capOf(k), m = k.split(':')[0];
         if (cap == null || tons <= 0) continue;
+        const free = Math.max(0, cap - (capUsed[k] || 0));
         if (MODES[m].unit === 'container') {
-          const free = Math.max(0, cap - capUsed[m]);
-          if (units(m, tons) > free) { tons = free * MODES[m].unitTons; note.push(`${MODES[m].name}เหลือ ${free} ตู้`); }
-        } else {
-          const free = Math.max(0, cap - capUsed[m]);
-          if (tons > free) { tons = free; note.push(`${MODES[m].name}เหลือที่ ${free} ตัน`); }
-        }
+          if (units(m, tons) > free) { tons = free * MODES[m].unitTons; note.push(`${capName(k)}เหลือ ${free} ตู้`); }
+        } else if (tons > free) { tons = free; note.push(`${capName(k)}เหลือที่ ${free} ตัน`); }
       }
       tons = Math.min(tons, remaining);
       const dep = tons > 0 ? departureDay(route, avail, week) : null;
@@ -102,7 +104,7 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
         lines.push({ order_id: order.id, dest: order.dest, route_id: route.id, route_name: route.name, tons: 0, shipped: false, note: note.join(' · ') + ' จึงเลื่อนไปสัปดาห์หน้า', revenue: 0, cost: 0, penalty: 0, holding: 0, profit: 0, est_cost: p.est_cost ?? null, est_day: p.est_day ?? null });
         continue;
       }
-      for (const m of routeModes(route)) if (MODES[m].cap != null) capUsed[m] += MODES[m].unit === 'container' ? units(m, tons) : tons;
+      for (const k of routeKeys(route)) if (capOf(k) != null) { const m = k.split(':')[0]; capUsed[k] = (capUsed[k] || 0) + (MODES[m].unit === 'container' ? units(m, tons) : tons); }
       ships.push({ order, route, tons, dep, note, p });
       remaining -= tons;
     }
@@ -114,9 +116,12 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
     }
   }
 
-  // 2) รถไฟเหมาขบวน
-  const railTons = ships.filter(s => s.route.legs.some(l => l[0] === 'rail')).reduce((a, s) => a + s.tons, 0);
-  const railMult = ev.known?.railBulk && railTons >= ev.known.railBulk.minTons ? ev.known.railBulk.mult : 1;
+  // 2) รถไฟเหมาขบวน: แยกตามสาย
+  const railByLine = {};
+  for (const s of ships) for (const leg of s.route.legs) if (leg[0] === 'rail') railByLine[legKey(leg)] = (railByLine[legKey(leg)] || 0) + s.tons;
+  const bulk = ev.known?.railBulk;
+  const railMultOf = (key) => bulk && (railByLine[key] || 0) >= bulk.minTons ? bulk.mult : 1;
+  const railMult = Object.keys(railByLine).some(k => railMultOf(k) < 1) ? bulk.mult : 1;
   const roadMult = ev.known?.roadMult || 1;
 
   // 3) รถบริษัทใช้กับเที่ยวที่ไกลที่สุดก่อน ที่เหลือเช่า
@@ -142,7 +147,7 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
         freight += c * md.rate * km;
         unitText.push(`${c} ตู้`);
       } else {
-        freight += md.rate * km * tons * (m === 'rail' ? railMult : 1);
+        freight += md.rate * km * tons * (m === 'rail' ? railMultOf(legKey(route.legs[j])) : 1);
       }
     });
     const handling = route.transfers * RULES.transferCost * tons;
@@ -156,7 +161,7 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
     const cost = freight + handling + border;
     const note = [...s.note];
     if (riskHit && ev.risk && ev.risk.applies(route)) note.push(`${ev.risk.title.replace('พยากรณ์: ', '')} เกิดจริง +${ev.risk.delay} วัน`);
-    if (railMult < 1 && route.legs.some(l => l[0] === 'rail')) note.push('ได้ส่วนลดรถไฟเหมาขบวน');
+    if (route.legs.some(l => l[0] === 'rail' && railMultOf(legKey(l)) < 1)) note.push('ได้ส่วนลดรถไฟเหมาขบวน');
     lines.push({
       order_id: order.id, dest: order.dest, route_id: route.id, route_name: route.name, tons, shipped: true, units: unitText.join(' + '),
       depart: dep, arrive, due: order.due, transit, lateDays, spoiled,
@@ -180,13 +185,16 @@ export function computeWeek({ week, orders, plans, isLastWeek, riskHit = false }
   };
 }
 
-// ที่ใช้ไปแล้วของแต่ละโหมดจากแผนที่บันทึก (หน่วยตามการ์ด)
+// ที่ใช้ไปแล้วจากแผน: { road: คัน, 'rail:north': ตัน, 'ocean:china': ตู้, coastal: ตัน, air: ตัน }
 export function capacityUse(plans) {
-  const used = { road: 0, rail: 0, coastal: 0, ocean: 0, air: 0 };
+  const used = {};
   for (const p of plans) {
     const r = p.route_id && findRoute(p.route_id);
     if (!r || !(p.tons > 0)) continue;
-    for (const m of routeModes(r)) used[m] += MODES[m].unitTons ? units(m, p.tons) * r.legs.filter(l => l[0] === m).length : p.tons;
+    for (const leg of r.legs) {
+      const k = leg[0] === 'road' ? 'road' : legKey(leg), m = leg[0];
+      used[k] = (used[k] || 0) + (MODES[m].unitTons ? units(m, p.tons) : p.tons);
+    }
   }
   return used;
 }

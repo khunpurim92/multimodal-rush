@@ -8,23 +8,25 @@ const line = (r, id) => r.lines.find(l => l.order_id === id && l.shipped);
 // รถบรรทุกคิดเต็มคัน: A3 ภูเก็ต 8 ตัน = 1 คัน × 850 กม. × 50 บาท
 let r = run(1, [{ order_id: 'A3', slot: 1, route_id: 'PK-road', tons: 8 }]);
 assert.equal(line(r, 'A3').freight, 42500);
-assert.equal(line(r, 'A3').revenue, 56000);
+assert.equal(line(r, 'A3').revenue, 64000);
 
-// รถบริษัท 6 คัน ใช้กับเที่ยวไกลก่อน ที่เหลือเช่า
+// รถบริษัท 8 คัน ใช้กับเที่ยวไกลก่อน ที่เหลือเช่า
 r = run(1, [
   { order_id: 'A1', slot: 1, route_id: 'CM-road', tons: 40 },   // 2 คัน 700 กม.
   { order_id: 'A2', slot: 1, route_id: 'KK-road', tons: 60 },   // 3 คัน 450 กม.
-  { order_id: 'A4', slot: 1, route_id: 'HY-road', tons: 50 }    // 3 คัน 950 กม.
+  { order_id: 'A4', slot: 1, route_id: 'HY-road', tons: 50 },   // 3 คัน 950 กม.
+  { order_id: 'A5', slot: 1, route_id: 'VTE-road', tons: 30 }   // 2 คัน 640 กม.
 ]);
-assert.equal(line(r, 'A4').freight, 3 * 950 * 50);              // ไกลสุดได้รถบริษัทครบ
+assert.equal(line(r, 'A4').freight, 3 * 950 * 50);
 assert.equal(line(r, 'A1').freight, 2 * 700 * 50);
+assert.equal(line(r, 'A5').freight, 2 * 640 * 50);
 assert.equal(line(r, 'A2').freight, (1 * 50 + 2 * 75) * 450);   // เหลือรถบริษัท 1 คัน
-assert.equal(r.trucks, 8);
+assert.equal(r.trucks, 10);
 
 // ส่งช้าหักค่าจ้าง 10% ต่อวัน: A1 รถไฟถึงวันที่ 6 กำหนด 5
 r = run(1, [{ order_id: 'A1', slot: 1, route_id: 'CM-rail', tons: 40 }]);
 assert.equal(line(r, 'A1').arrive, 6);
-assert.equal(line(r, 'A1').penalty, Math.round(0.1 * 2300 * 40));
+assert.equal(line(r, 'A1').penalty, Math.round(0.08 * 2600 * 40));
 
 // ไม่วางแผน = ขาดทุนจากค่าเก็บ
 r = run(1, []);
@@ -49,9 +51,17 @@ assert.equal(b.arrive - a.arrive, 3);
 const d2 = line(run(4, [{ order_id: 'D2', slot: 1, route_id: 'SH-sea', tons: 30 }], { risk: true }), 'D2');
 assert.ok(d2.spoiled && d2.profit < 0);
 
-// รถไฟเหมาขบวนครบ 60 ตันลด 25%
-r = run(4, [{ order_id: 'D1', slot: 1, route_id: 'QD-rail', tons: 60 }]);
-assert.equal(line(r, 'D1').freight, Math.round(1.3 * 4300 * 60 * 0.75));
+// รถไฟเหมาขบวน: สายเดียวกันครบ 40 ตันลด 25%
+r = run(4, [{ order_id: 'D1', slot: 1, route_id: 'QD-rail', tons: 40 }]);
+assert.equal(line(r, 'D1').freight, Math.round(1.3 * 4300 * 40 * 0.75));
+// ที่ว่างรถไฟแยกสาย: สายเหนือ 40 ตันเต็ม ไม่กระทบสายอีสาน
+r = run(1, [{ order_id: 'A1', slot: 1, route_id: 'CM-rail', tons: 40 }, { order_id: 'A2', slot: 1, route_id: 'KK-rail', tons: 60 }]);
+assert.equal(line(r, 'A1').tons, 40); assert.equal(line(r, 'A2').tons, 60);
+r = run(1, [{ order_id: 'A2', slot: 1, route_id: 'KK-rail', tons: 60 }, { order_id: 'A5', slot: 1, route_id: 'VTE-rail', tons: 30 }]);
+assert.equal(r.backlog.find(b => b.order_id === 'A5').tons, 30); // สายอีสานเต็มที่ 60
+// แถวบันทึกการตัดสินใจ (slot 0) ไม่นับเป็นการส่ง
+r = run(1, [{ order_id: 'A1', slot: 0, route_id: null, tons: 0 }]);
+assert.ok(!line(r, 'A1'));
 
 // สินค้าหนักห้ามบิน
 r = run(3, [{ order_id: 'C3', slot: 1, route_id: 'QD-air', tons: 5 }]);
