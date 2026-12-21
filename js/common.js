@@ -1,9 +1,9 @@
-import { MODES, MODE_ORDER, NODES, ROUTES, RULES, CARGO, DESTS } from './data.js';
+import { MODES, MODE_ORDER, NODES, ROUTES, RULES, CARGO, DESTS, EVENTS } from './data.js';
 import { MOCK } from './db.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const $ = (sel, root = document) => root.querySelector(sel);
-export const baht = (n) => '฿' + Math.round(n || 0).toLocaleString('en-US');
+export const baht = (n) => (n < 0 ? '-' : '') + '฿' + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
 export const num = (n) => Math.round(n || 0).toLocaleString('en-US');
 
 export const TEAM_COLORS = [
@@ -36,26 +36,42 @@ export function secondsLeft(room) {
 }
 
 export function routeLegsText(route) {
-  const parts = route.legs.map(([m, km]) => m === 'air' ? `บิน ${num(km)} กม.` : `${MODES[m].short} ${num(km)} กม.`);
+  const parts = route.legs.map(([m, km]) => m === 'air' ? `บิน ${num(km)} กม.` : `${MODES[m].short} ${num(km)} กม.${MODES[m].unit === 'truck' ? ' (คิดต่อคัน)' : MODES[m].unit === 'container' ? ' (คิดต่อตู้)' : ''}`);
   return `${parts.join(' + ')} · ขนถ่าย ${route.transfers} จุด · ข้ามแดน ${route.borders} ด่าน`;
 }
 
 export function modeCards() {
   return MODE_ORDER.map(k => {
     const m = MODES[k];
+    const rate = m.unit === 'truck' ? `${m.rate} ฿/คัน/กม.` : m.unit === 'container' ? `${m.rate} ฿/ตู้/กม.` : `${m.rate} ฿/ตัน/กม.`;
+    const cap = m.unit === 'truck' ? `รถบริษัท ${m.fleet} คัน` : m.unit === 'container' ? `${m.cap} ตู้` : m.cap == null ? 'ไม่จำกัด' : `${m.cap} ตัน`;
     return `<div class="mcard"><div class="mcard-top" style="background:${m.color};color:${m.ink}"><b>${m.name}</b><span>${m.short}</span></div>
       <div class="mcard-body">
-        <div class="row"><span>ค่าขนส่ง</span><b>${m.rate} ฿/ตัน/กม.</b></div>
+        <div class="row"><span>ค่าขนส่ง</span><b>${rate}</b></div>
+        ${m.unit === 'truck' ? `<div class="row"><span>รถเช่าเพิ่ม</span><b>${m.hiredRate} ฿/คัน/กม.</b></div>` : ''}
+        ${m.unitTons ? `<div class="row"><span>บรรทุก</span><b>${m.unitTons} ตัน/${m.unit === 'truck' ? 'คัน' : 'ตู้'}</b></div>` : ''}
         <div class="row"><span>ความเร็ว</span><b>${m.speed ? num(m.speed) + ' กม./วัน' : 'ถึงใน 1 วัน'}</b></div>
         <div class="row"><span>วันออก</span><b>${m.daysText}</b></div>
-        <div class="row last"><span>ความจุ/สัปดาห์</span><b>${m.cap == null ? 'ไม่จำกัด' : m.cap + ' ตัน'}</b></div>
+        <div class="row last"><span>ความจุ/สัปดาห์</span><b>${cap}</b></div>
         <div class="mnote">${m.note}</div>
       </div></div>`;
   }).join('');
 }
-export const rulesLine = () => `ขนถ่าย/เปลี่ยนโหมด ${RULES.transferCost} ฿/ตัน +${RULES.transferDays} วัน ต่อจุด (เส้นทางเครื่องบินไม่เสียวัน) · ข้ามแดน ${RULES.borderCost} ฿/ตัน +${RULES.borderDays} วัน ต่อด่าน · ส่งช้า ${RULES.latePenalty.general} ฿/ตัน/วัน (สินค้ามูลค่าสูง ${num(RULES.latePenalty.highvalue)}) · ของสดเกินเวลาเสียหาย ${num(RULES.spoilLoss)} ฿/ตัน · เลื่อนส่ง ${RULES.holdingPerDay} ฿/ตัน/วัน`;
+export const rulesLine = () => `ได้ค่าจ้างเมื่อส่งของ · ส่งช้าหักค่าจ้าง ${RULES.latePct.general * 100}% ต่อวัน (ของสด ${RULES.latePct.perishable * 100}%, สินค้ามูลค่าสูง ${RULES.latePct.highvalue * 100}%) · ของสดเดินทางเกินกำหนด: ไม่ได้ค่าจ้างและชดเชยอีก ${RULES.spoilClaim * 100}% · ขนถ่าย/เปลี่ยนโหมด ${RULES.transferCost} ฿/ตัน +${RULES.transferDays} วัน ต่อจุด (เส้นทางเครื่องบินไม่เสียวัน) · ข้ามแดน ${RULES.borderCost} ฿/ตัน +${RULES.borderDays} วัน ต่อด่าน · เลื่อนส่ง ${RULES.holdingPerDay} ฿/ตัน/วัน · จบเกมยังไม่ส่ง ชดเชย ${RULES.unshippedClaim * 100}% ของค่าจ้าง`;
+
+export function eventCards(week, riskHit) {
+  const ev = EVENTS[week]; if (!ev) return '';
+  let h = '';
+  if (ev.known) h += `<div class="event"><b class="h" style="font-size:16px">การ์ดเหตุการณ์: ${esc(ev.known.title)}</b><div class="small">${esc(ev.known.text)}</div></div>`;
+  if (ev.risk) {
+    const res = riskHit === true ? '<div class="small" style="font-weight:700;margin-top:4px">ผลจริง: เกิดขึ้น</div>' : riskHit === false ? '<div class="small" style="font-weight:700;margin-top:4px">ผลจริง: ไม่เกิด</div>' : '';
+    h += `<div class="event" style="background:#FFE7A3"><b class="h" style="font-size:16px">${esc(ev.risk.title)}</b><div class="small">${esc(ev.risk.text)}</div>${res}</div>`;
+  }
+  return h;
+}
 
 export const cargoText = (o) => o.cargo === 'perishable' ? `ของสด เดินทางไม่เกิน ${o.maxDays} วัน` : CARGO[o.cargo];
+export const revText = (o) => `ค่าจ้าง ${baht(o.revPerTon)}/ตัน (รวม ${baht(o.revPerTon * o.tons)})`;
 
 // ---------- แผนที่ ----------
 const C30 = Math.cos(Math.PI / 6);
@@ -128,5 +144,5 @@ export function standings(teams, results) {
     const rs = results.filter(r => r.team_id === t.id).sort((a, b) => a.week - b.week);
     const last = rs[rs.length - 1];
     return { ...t, cumulative: last ? Number(last.cumulative) : 0, weeks: rs };
-  }).sort((a, b) => a.cumulative - b.cumulative || a.name.localeCompare(b.name));
+  }).sort((a, b) => b.cumulative - a.cumulative || a.name.localeCompare(b.name));
 }

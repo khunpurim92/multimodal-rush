@@ -16,7 +16,7 @@
 import { db } from './js/db.js';
 import { MODES, MODE_ORDER, ROUTES, EVENTS, DESTS, RULES } from './js/data.js';
 import * as E from './js/engine.js';
-import { logo, mockBanner, esc, $, baht, num, fmtClock, secondsLeft, routeLegsText, modeCards, rulesLine, cargoText, mapSVG, standings } from './js/common.js';
+import { logo, mockBanner, esc, $, baht, num, fmtClock, secondsLeft, routeLegsText, modeCards, rulesLine, cargoText, revText, eventCards, mapSVG, standings } from './js/common.js';
 
 const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 const teamId = new URLSearchParams(location.search).get('team') || localStorage.getItem('mmrush-team-' + code);
@@ -96,7 +96,7 @@ function header() {
     <div class="grow">${logo('m')}</div>
     <div class="chip"><span class="dot" style="background:${S.team.color}"></span>${esc(S.team.name)}</div>
     <div class="chip">${phaseTxt}</div>${timer}
-    <div class="chip">ต้นทุนสะสม ${baht(cumulative(teamId))}</div>
+    <div class="chip">กำไรสะสม ${baht(cumulative(teamId))}</div>
     <div class="chip">อันดับ ${rankOf(teamId)} / ${S.teams.length}</div>
   </header>${mockBanner()}`;
 }
@@ -139,17 +139,26 @@ function orderCard(o) {
   return `<button class="ord ${S.sel === o.id ? 'sel' : ''}" data-ord="${o.id}">
     <div class="ot"><b>${o.id} · ${esc(DESTS[o.dest])}</b><span style="display:flex;gap:4px">${tag}${st}</span></div>
     <div class="small muted" style="margin-top:4px">${o.tons} ตัน · ${esc(cargoText(o))} · ถึงภายในวันที่ ${o.due}${o.rush ? ' · เข้ามาวันพุธ' : ''}</div>
+    <div class="small" style="margin-top:2px;font-weight:600">${revText(o)}</div>
     <div class="dots" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i class="${i < done ? 'done' : ''}"></i>`).join('')}</div>
   </button>`;
 }
 
 function capRows() {
   const used = E.capacityUse(draftPlans());
-  return MODE_ORDER.filter(m => MODES[m].cap != null).map(m => {
-    const cap = MODES[m].cap, u = used[m];
+  return MODE_ORDER.map(m => {
+    const md = MODES[m];
+    const cap = md.unit === 'truck' ? md.fleet : md.cap;
+    if (cap == null) return '';
+    const u = used[m];
+    const unit = md.unit === 'truck' ? 'คัน' : md.unit === 'container' ? 'ตู้' : 'ตัน';
     const cells = cap <= 10 ? cap : cap / 10;
-    const filled = Math.min(cells, Math.round(cap <= 10 ? u : u / 10));
-    return `<div class="caprow"><span>${MODES[m].name}</span><div class="capbar">${Array.from({ length: cells }, (_, i) => `<i style="${i < filled ? 'background:' + MODES[m].color : ''}"></i>`).join('')}</div><span style="text-align:right;${u > cap ? 'color:#B42A17' : ''}">${u}/${cap} ตัน</span></div>`;
+    const per = cap <= 10 ? 1 : 10;
+    const filled = Math.min(cells, Math.round(u / per));
+    const over = u > cap;
+    const label = md.unit === 'truck' ? 'รถบริษัท' : md.name;
+    const txt = md.unit === 'truck' && over ? `${u} คัน (เช่า ${u - cap})` : `${u}/${cap} ${unit}`;
+    return `<div class="caprow"><span>${label}</span><div class="capbar">${Array.from({ length: cells }, (_, i) => `<i style="${i < filled ? 'background:' + md.color : ''}"></i>`).join('')}</div><span style="text-align:right;${over ? 'color:#B42A17' : ''}">${txt}</span></div>`;
   }).join('');
 }
 
@@ -159,7 +168,6 @@ function planningView() {
   const r = S.room;
   const list = ordersNow();
   const o = list.find(x => x.id === S.sel);
-  const ev = EVENTS[r.week];
   const locked = S.submitted;
   let panel = '<p class="muted">ไม่มีงานในสัปดาห์นี้</p>';
   if (o) {
@@ -177,7 +185,7 @@ function planningView() {
     const slot2 = d.split ? `<div class="grid2">
         <label class="f">เส้นทางที่ 2<select class="in" data-f="r2" ${locked ? 'disabled' : ''}><option value="">เลือก</option>${routes.filter(rt => !E.routeBlockReason(rt, o)).map(rt => `<option value="${rt.id}" ${d.slots[1].route_id === rt.id ? 'selected' : ''}>${esc(rt.name)}</option>`).join('')}</select></label>
         <label class="f">ตัน (เส้นทางที่ 2)<input class="in" type="number" min="0" max="${o.tons}" data-f="t2" value="${d.slots[1].tons}" ${locked ? 'disabled' : ''}></label></div>` : '';
-    panel = `<div><h2 style="font-size:19px">วางแผนงาน ${o.id}</h2><div class="small muted">${esc(DESTS[o.dest])} · ${o.tons} ตัน · ${esc(cargoText(o))} · ถึงภายในวันที่ ${o.due}</div></div>
+    panel = `<div><h2 style="font-size:19px">วางแผนงาน ${o.id}</h2><div class="small muted">${esc(DESTS[o.dest])} · ${o.tons} ตัน · ${esc(cargoText(o))} · ถึงภายในวันที่ ${o.due}</div><div class="small" style="font-weight:600">${revText(o)}</div></div>
       ${opts}
       <div class="slot">
         <div class="grid2">
@@ -190,7 +198,7 @@ function planningView() {
       </div>
       <div class="slot"><div class="small" style="font-weight:600">ที่ว่างที่ทีมใช้ไปในสัปดาห์นี้</div>${capRows()}${overCap() ? '<div class="err">บางโหมดเกินที่ว่าง ส่วนเกินจะถูกเลื่อนไปสัปดาห์หน้าเมื่อจบสัปดาห์</div>' : ''}</div>
       <div class="grid2">
-        <label class="f">ทีมคำนวณต้นทุนได้ (บาท)<input class="in" inputmode="numeric" data-f="ec" value="${esc(d.est_cost)}" placeholder="ไม่บังคับ" ${locked ? 'disabled' : ''}></label>
+        <label class="f">ทีมคำนวณค่าขนส่งได้ (บาท)<input class="in" inputmode="numeric" data-f="ec" value="${esc(d.est_cost)}" placeholder="ไม่บังคับ" ${locked ? 'disabled' : ''}></label>
         <label class="f">ทีมคาดว่าถึงวันที่<input class="in" inputmode="numeric" data-f="ed" value="${esc(d.est_day)}" placeholder="ไม่บังคับ" ${locked ? 'disabled' : ''}></label>
       </div>
       <div class="small" role="status" style="font-weight:600">${esc(S.msg)}</div>
@@ -202,7 +210,7 @@ function planningView() {
     : `<button class="btn dark wide" data-act="submit">ส่งแผนทั้งสัปดาห์ (วางครบ ${doneCount} จาก ${list.length} งาน)</button>`;
   return `<div class="board">
     <section class="orders"><h2 style="font-size:19px">ใบสั่งงานสัปดาห์นี้</h2><div class="olist">${list.map(orderCard).join('')}</div>
-      ${ev ? `<div class="event"><b class="h" style="font-size:16px">การ์ดเหตุการณ์: ${esc(ev.title)}</b><div class="small">${esc(ev.text)}</div></div>` : ''}
+      ${eventCards(r.week)}
     </section>
     <section style="display:flex;flex-direction:column;gap:10px;min-width:0">
       <div class="top"><h2 class="grow" style="font-size:19px">แผนที่เส้นทาง${o ? 'ไป' + esc(DESTS[o.dest]) : ''}</h2><span class="small">จุดเหลือง 1 จุด = สินค้าประมาณ 10 ตัน</span></div>
@@ -215,7 +223,7 @@ function planningView() {
 function resultTable(data) {
   const rows = data.lines.map(l => {
     let tag;
-    if (l.deferred) tag = l.finalPenalty ? '<span class="tag bad">ค้างเมื่อจบเกม</span>' : '<span class="tag warn">เลื่อนไปสัปดาห์หน้า</span>';
+    if (l.deferred) tag = l.finalClaim ? '<span class="tag bad">ไม่ได้ส่งเมื่อจบเกม</span>' : '<span class="tag warn">เลื่อนไปสัปดาห์หน้า</span>';
     else if (!l.shipped) tag = `<span class="tag bad">${esc(l.note || 'ส่งไม่ได้')}</span>`;
     else if (l.spoiled) tag = '<span class="tag bad">ของสดเสียหาย</span>';
     else if (l.lateDays > 0) tag = `<span class="tag bad">ช้า ${l.lateDays} วัน</span>`;
@@ -223,19 +231,23 @@ function resultTable(data) {
     const est = l.est_cost != null && l.est_cost !== '' ? baht(l.est_cost) : '–';
     const diff = l.shipped && l.est_cost ? Math.abs(Number(l.est_cost) - l.cost) > Math.max(1, l.cost * 0.01) : false;
     const arrive = l.shipped ? `${l.arrive} (กำหนด ${l.due})<div class="small muted">ออก${E.dayLabel(l.depart)}</div>` : '–';
-    const note = l.shipped && l.note ? `<div class="small muted">${esc(l.note)}</div>` : '';
-    return `<tr><th scope="row">${l.order_id} ${esc(DESTS[l.dest])}</th><td>${esc(l.route_name)}${note}</td><td>${l.tons}</td><td>${est}</td><td class="${diff ? 'bad' : ''}">${baht(l.cost)}</td><td>${arrive}</td><td>${tag}</td></tr>`;
+    const sub = [l.units, l.shipped ? l.note : ''].filter(Boolean).map(esc).join(' · ');
+    const ded = (l.penalty || 0) + (l.holding || 0);
+    return `<tr><th scope="row">${l.order_id} ${esc(DESTS[l.dest])}</th><td>${esc(l.route_name)}${sub ? `<div class="small muted">${sub}</div>` : ''}</td><td>${l.tons}</td>
+      <td>${l.revenue ? baht(l.revenue) : '–'}</td><td>${l.cost ? baht(l.cost) : '–'}</td><td class="${diff ? 'bad' : ''}">${est}</td>
+      <td>${ded ? '<span class="bad">' + baht(-ded) + '</span>' : '–'}</td><td style="font-weight:700;${l.profit < 0 ? 'color:#B42A17' : ''}">${baht(l.profit)}</td><td>${arrive}</td><td>${tag}</td></tr>`;
   }).join('');
-  return `<section class="card tbl"><table class="t"><thead><tr>
-    <th scope="col" style="width:14%">งาน</th><th scope="col" style="width:24%">เส้นทาง</th><th scope="col" style="width:7%">ตัน</th><th scope="col" style="width:12%">ทีมคำนวณได้</th><th scope="col" style="width:12%">ต้นทุนจริง</th><th scope="col" style="width:15%">ถึงวันที่</th><th scope="col" style="width:16%">ผล</th>
+  return `<section class="card tbl"><table class="t" style="min-width:980px"><thead><tr>
+    <th scope="col" style="width:11%">งาน</th><th scope="col" style="width:17%">เส้นทาง</th><th scope="col" style="width:5%">ตัน</th><th scope="col" style="width:9%">ค่าจ้าง</th><th scope="col" style="width:9%">ค่าขนส่ง</th><th scope="col" style="width:9%">ทีมคำนวณค่าขนส่ง</th><th scope="col" style="width:10%">ค่าปรับ/ค่าเก็บ</th><th scope="col" style="width:9%">กำไร</th><th scope="col" style="width:11%">ถึงวันที่</th><th scope="col" style="width:10%">ผล</th>
   </tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
-function modeBar(byMode) {
-  const parts = [...MODE_ORDER.map(m => ({ v: byMode[m], c: MODES[m].color, n: MODES[m].name })), { v: byMode.penalty, c: '#9B2512', n: 'ค่าปรับ/ของเสีย' }, { v: byMode.holding, c: '#8A94A6', n: 'ค่าเก็บงานค้าง' }].filter(p => p.v > 0);
-  return `<section class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:18px">เงินสัปดาห์นี้ไปอยู่ที่ไหน</h2>
+function modeBar(d) {
+  const ded = d.penalty + d.holding;
+  const parts = [{ v: d.cost, c: '#1D3F8F', n: 'ค่าขนส่ง' }, { v: ded, c: '#B42A17', n: 'ค่าปรับและค่าเก็บ' }, { v: Math.max(0, d.total), c: '#238A30', n: 'กำไร' }].filter(p => p.v > 0);
+  return `<section class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:18px">ค่าจ้าง ${baht(d.revenue)} ถูกใช้ไปกับอะไร</h2>
     <div class="stack">${parts.map(p => `<i style="flex:${p.v};background:${p.c}"></i>`).join('')}</div>
-    <div class="legend">${parts.map(p => `<span><i style="background:${p.c}"></i>${p.n} ${baht(p.v)}</span>`).join('')}</div></section>`;
+    <div class="legend">${parts.map(p => `<span><i style="background:${p.c}"></i>${p.n} ${baht(p.v)}</span>`).join('')}${d.total < 0 ? `<span style="color:#B42A17;font-weight:700">ขาดทุน ${baht(-d.total)}</span>` : ''}</div></section>`;
 }
 
 function resultView(week) {
@@ -244,12 +256,14 @@ function resultView(week) {
   const rank = rankOf(teamId);
   return `<div class="top"><h1 class="grow" style="font-size:30px">สรุปผลสัปดาห์ ${week}</h1><button class="btn dark noprint" onclick="window.print()">พิมพ์หรือบันทึกเป็น PDF</button></div>
     <div class="kpis">
-      <div class="kpi"><div class="small muted">ต้นทุนสัปดาห์นี้</div><div class="v">${baht(data.total)}</div></div>
-      <div class="kpi"><div class="small muted">งานถึงตรงเวลา</div><div class="v">${data.onTime} จาก ${data.orderCount} งาน</div></div>
-      <div class="kpi"><div class="small muted">งานค้างยกไปสัปดาห์หน้า</div><div class="v">${data.backlogTons} ตัน</div></div>
-      <div class="kpi" style="background:#DDF4D8"><div class="small" style="color:#1F6B27">อันดับรวม</div><div class="v" style="color:#1F6B27">ที่ ${rank} จาก ${S.teams.length}</div></div>
+      <div class="kpi"><div class="small muted">ค่าจ้างที่ได้รับ</div><div class="v">${baht(data.revenue)}</div></div>
+      <div class="kpi"><div class="small muted">ค่าขนส่ง</div><div class="v">${baht(-data.cost)}</div></div>
+      <div class="kpi"><div class="small muted">ค่าปรับและค่าเก็บ</div><div class="v" style="color:#B42A17">${baht(-(data.penalty + data.holding))}</div></div>
+      <div class="kpi" style="background:${data.total >= 0 ? '#DDF4D8' : '#FFDCD4'}"><div class="small">กำไรสัปดาห์นี้ · อันดับรวม ${rank}/${S.teams.length}</div><div class="v">${baht(data.total)}</div></div>
     </div>
-    ${modeBar(data.byMode)}${resultTable(data)}
+    <div class="small" style="font-weight:600">งานถึงตรงเวลา ${data.onTime} จาก ${data.orderCount} งาน · งานค้างยกไปสัปดาห์หน้า ${data.backlogTons} ตัน · ใช้รถบรรทุก ${data.trucks} คัน${data.railBulk ? ' · ได้ส่วนลดรถไฟเหมาขบวน' : ''}</div>
+    ${eventCards(week, EVENTS[week]?.risk ? !!data.riskHit : undefined)}
+    ${modeBar(data)}${resultTable(data)}
     <p class="small muted noprint">รออาจารย์เริ่มสัปดาห์ถัดไป</p>`;
 }
 
@@ -259,7 +273,7 @@ function endView() {
   const rank = st.indexOf(me) + 1;
   const weeks = me.weeks.map(w => `<tr><th scope="row">สัปดาห์ ${w.week}</th><td>${baht(w.week_cost)}</td><td>${baht(w.cumulative)}</td><td>${w.data.onTime} จาก ${w.data.orderCount}</td></tr>`).join('');
   return `<section class="card pad" style="text-align:center"><div class="small muted">ผลรวมทั้งเกม</div><h1 style="font-size:40px">อันดับ ${rank} จาก ${st.length}</h1><div class="h" style="font-size:28px">${baht(me.cumulative)}</div></section>
-    <section class="card tbl"><table class="t" style="min-width:480px"><thead><tr><th scope="col" style="width:25%">สัปดาห์</th><th scope="col" style="width:25%">ต้นทุน</th><th scope="col" style="width:25%">สะสม</th><th scope="col" style="width:25%">ถึงตรงเวลา</th></tr></thead><tbody>${weeks}</tbody></table></section>
+    <section class="card tbl"><table class="t" style="min-width:480px"><thead><tr><th scope="col" style="width:25%">สัปดาห์</th><th scope="col" style="width:25%">กำไร</th><th scope="col" style="width:25%">กำไรสะสม</th><th scope="col" style="width:25%">ถึงตรงเวลา</th></tr></thead><tbody>${weeks}</tbody></table></section>
     ${me.weeks.map(w => `<h2 style="font-size:18px">สัปดาห์ ${w.week}</h2>${resultTable(w.data)}`).join('')}
     <div class="noprint"><button class="btn dark" onclick="window.print()">พิมพ์หรือบันทึกเป็น PDF ไว้นำเสนอ</button></div>`;
 }
@@ -281,7 +295,7 @@ document.addEventListener('click', async e => {
     for (const id of [...S.dirty]) await saveOrder(id, true);
     const list = ordersNow();
     const missing = list.filter(x => plannedTons(x.id) < x.tons);
-    if (missing.length && !confirm(`ยังมี ${missing.length} งานที่วางไม่ครบ ส่วนที่เหลือจะถูกเลื่อนไปสัปดาห์หน้าและเสียค่าเก็บ ${RULES.holdingPerDay} ฿/ตัน/วัน ส่งแผนเลยไหม`)) return;
+    if (missing.length && !confirm(`ยังมี ${missing.length} งานที่วางไม่ครบ ส่วนที่เหลือจะถูกเลื่อนไปสัปดาห์หน้า เสียค่าเก็บ ${RULES.holdingPerDay} ฿/ตัน/วัน และมีโอกาสโดนหักค่าจ้างเพราะส่งช้า ส่งแผนเลยไหม`)) return;
     await db.submit(teamId, S.room.week); await refresh(true);
   }
   if (act === 'unsubmit') { await db.unsubmit(teamId, S.room.week); await refresh(true); }

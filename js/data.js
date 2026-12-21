@@ -3,25 +3,27 @@
 export const RULES = {
   transferCost: 400,      // บาท/ตัน ต่อจุดขนถ่าย
   transferDays: 1,        // วัน ต่อจุดขนถ่าย (เส้นทางเครื่องบินไม่เสียวัน)
-  borderCost: 500,        // บาท/ตัน ต่อด่าน
+  borderCost: 600,        // บาท/ตัน ต่อด่าน
   borderDays: 2,          // วัน ต่อด่าน
-  latePenalty: { general: 300, heavy: 300, perishable: 300, highvalue: 10000 }, // บาท/ตัน/วันที่ช้า
-  spoilLoss: 8000,        // บาท/ตัน เมื่อของสดเดินทางเกินกำหนด
-  holdingPerDay: 200,     // บาท/ตัน/วัน สำหรับงานที่เลื่อนไปสัปดาห์หน้า
-  unshippedPenalty: 3000, // บาท/ตัน งานที่ยังค้างเมื่อจบเกม
+  latePct: { general: 0.10, heavy: 0.10, perishable: 0.15, highvalue: 0.25 }, // หักจากค่าจ้าง ต่อวันที่ช้า (สูงสุด 100%)
+  spoilClaim: 0.5,        // ของสดเสียหาย: ไม่ได้ค่าจ้าง และจ่ายชดเชยอีก 50% ของค่าจ้าง
+  holdingPerDay: 300,     // บาท/ตัน/วัน สำหรับงานที่เลื่อนไปสัปดาห์หน้า
+  unshippedClaim: 0.5,    // งานที่ยังไม่ส่งเมื่อจบเกม: จ่ายชดเชย 50% ของค่าจ้าง
   weeks: 4,
-  roundMinutes: [7, 7, 9, 9]
+  roundMinutes: [8, 8, 10, 10]
 };
 
 // weekday: 0 = จันทร์ ... 6 = อาทิตย์
+// unit: truck = คิดต่อคัน, container = คิดต่อตู้, ton = คิดต่อตัน
 export const MODES = {
-  road:    { name: 'รถบรรทุก',       short: 'ถนน',   color: '#D4351F', ink: '#fff',    rate: 2.5, speed: 600, days: [0,1,2,3,4,5,6], daysText: 'ทุกวัน',        cap: null, note: 'ถึงประตูผู้รับ แต่แพงเมื่อไปไกล' },
-  rail:    { name: 'รถไฟ',           short: 'ราง',   color: '#238A30', ink: '#fff',    rate: 1.2, speed: 400, days: [1,4],           daysText: 'อังคาร, ศุกร์', cap: 60,   note: 'วิ่งเฉพาะเส้นที่มีราง ต้องขนถ่ายหัวท้าย' },
-  coastal: { name: 'เรือชายฝั่ง',    short: 'ชายฝั่ง', color: '#1A73C9', ink: '#fff',  rate: 0.6, speed: 400, days: [2],             daysText: 'พุธ',           cap: 80,   note: 'เฉพาะเมืองที่มีท่าเรือในประเทศ' },
-  ocean:   { name: 'เรือข้ามประเทศ', short: 'ทะเล',  color: '#1D3F8F', ink: '#fff',    rate: 0.4, speed: 500, days: [3],             daysText: 'พฤหัสบดี',      cap: 150,  note: 'ถูกสุดแต่ช้าสุด ตกรอบรอทั้งสัปดาห์' },
-  air:     { name: 'เครื่องบิน',     short: 'บิน',   color: '#F7B500', ink: '#1C1F2A', rate: 15,  speed: null, days: [0,1,2,3,4,5,6], daysText: 'ทุกวัน',      cap: 5,    note: 'ถึงใน 1 วัน ห้ามสินค้าหนัก เฉพาะเมืองที่มีสนามบิน' }
+  road:    { name: 'รถบรรทุก',       short: 'ถนน',   color: '#D4351F', ink: '#fff',    unit: 'truck',     unitTons: 20, rate: 50,  hiredRate: 75, fleet: 6, speed: 600, days: [0,1,2,3,4,5,6], daysText: 'ทุกวัน',        cap: null, note: 'คิดเต็มคันแม้ขนไม่เต็ม รถบริษัท 6 คัน/สัปดาห์ เกินนั้นต้องเช่า' },
+  rail:    { name: 'รถไฟ',           short: 'ราง',   color: '#238A30', ink: '#fff',    unit: 'ton',       rate: 1.3,  speed: 400, days: [1,4],           daysText: 'อังคาร, ศุกร์', cap: 60,   note: 'คิดตามตันจริง วิ่งเฉพาะเส้นที่มีราง ต้องขนถ่ายหัวท้าย' },
+  coastal: { name: 'เรือชายฝั่ง',    short: 'ชายฝั่ง', color: '#1A73C9', ink: '#fff',  unit: 'ton',       rate: 0.7,  speed: 350, days: [2],             daysText: 'พุธ',           cap: 80,   note: 'คิดตามตันจริง เฉพาะเมืองที่มีท่าเรือในประเทศ' },
+  ocean:   { name: 'เรือข้ามประเทศ', short: 'ทะเล',  color: '#1D3F8F', ink: '#fff',    unit: 'container', unitTons: 20, rate: 9,   speed: 500, days: [3],             daysText: 'พฤหัสบดี',      cap: 8,    note: 'คิดเต็มตู้ 20 ตัน ตกรอบรอทั้งสัปดาห์' },
+  air:     { name: 'เครื่องบิน',     short: 'บิน',   color: '#F7B500', ink: '#1C1F2A', unit: 'ton',       rate: 14,   speed: null, days: [0,1,2,3,4,5,6], daysText: 'ทุกวัน',      cap: 5,    note: 'ถึงใน 1 วัน ห้ามสินค้าหนัก เฉพาะเมืองที่มีสนามบิน' }
 };
 export const MODE_ORDER = ['road', 'rail', 'coastal', 'ocean', 'air'];
+export const unitLabel = (m) => m.unit === 'truck' ? 'คัน' : m.unit === 'container' ? 'ตู้' : 'ตัน';
 
 export const CARGO = {
   general:    'สินค้าทั่วไป',
@@ -110,36 +112,39 @@ export const ROUTES = {
   ]
 };
 
-// tons: ตัน, due: ต้องถึงภายในวันที่ (นับวันต่อเนื่องทั้งเกม), maxDays: เวลาเดินทางสูงสุดของของสด
+// tons: ตัน, due: ต้องถึงภายในวันที่ (นับวันต่อเนื่องทั้งเกม), revPerTon: ค่าจ้างที่ลูกค้าจ่ายต่อตัน, maxDays: เวลาเดินทางสูงสุดของของสด
 export const ORDERS = [
-  { id: 'A1', week: 1, dest: 'CM',  tons: 40,  cargo: 'general',    due: 5 },
-  { id: 'A2', week: 1, dest: 'KK',  tons: 60,  cargo: 'general',    due: 7 },
-  { id: 'A3', week: 1, dest: 'PK',  tons: 8,   cargo: 'perishable', due: 4,  maxDays: 3 },
-  { id: 'A4', week: 1, dest: 'HY',  tons: 50,  cargo: 'general',    due: 12 },
-  { id: 'A5', week: 1, dest: 'VTE', tons: 30,  cargo: 'general',    due: 8 },
-  { id: 'B1', week: 2, dest: 'HAN', tons: 50,  cargo: 'general',    due: 22 },
-  { id: 'B2', week: 2, dest: 'SG',  tons: 80,  cargo: 'general',    due: 20 },
-  { id: 'B3', week: 2, dest: 'CM',  tons: 3,   cargo: 'highvalue',  due: 9 },
-  { id: 'B4', week: 2, dest: 'KK',  tons: 25,  cargo: 'perishable', due: 10, maxDays: 2 },
-  { id: 'B5', week: 2, dest: 'HY',  tons: 40,  cargo: 'general',    due: 16 },
-  { id: 'C1', week: 3, dest: 'SH',  tons: 120, cargo: 'general',    due: 33 },
-  { id: 'C2', week: 3, dest: 'KM',  tons: 40,  cargo: 'perishable', due: 24, maxDays: 8 },
-  { id: 'C3', week: 3, dest: 'QD',  tons: 60,  cargo: 'heavy',      due: 34 },
-  { id: 'C4', week: 3, dest: 'PK',  tons: 15,  cargo: 'general',    due: 18 },
-  { id: 'C5', week: 3, dest: 'SH',  tons: 2,   cargo: 'highvalue',  due: 21, rush: true },
-  { id: 'D1', week: 4, dest: 'QD',  tons: 100, cargo: 'general',    due: 42 },
-  { id: 'D2', week: 4, dest: 'SH',  tons: 30,  cargo: 'perishable', due: 41, maxDays: 16 },
-  { id: 'D3', week: 4, dest: 'HAN', tons: 20,  cargo: 'general',    due: 32 },
-  { id: 'D4', week: 4, dest: 'SG',  tons: 50,  cargo: 'general',    due: 35 },
-  { id: 'D5', week: 4, dest: 'KM',  tons: 5,   cargo: 'highvalue',  due: 28, rush: true }
+  { id: 'A1', week: 1, dest: 'CM',  tons: 40,  cargo: 'general',    due: 5,  revPerTon: 2300 },
+  { id: 'A2', week: 1, dest: 'KK',  tons: 60,  cargo: 'general',    due: 6,  revPerTon: 1700 },
+  { id: 'A3', week: 1, dest: 'PK',  tons: 8,   cargo: 'perishable', due: 4,  revPerTon: 7000, maxDays: 3 },
+  { id: 'A4', week: 1, dest: 'HY',  tons: 50,  cargo: 'general',    due: 5,  revPerTon: 4000 },
+  { id: 'A5', week: 1, dest: 'VTE', tons: 30,  cargo: 'general',    due: 7,  revPerTon: 3200 },
+  { id: 'B1', week: 2, dest: 'HAN', tons: 50,  cargo: 'general',    due: 18, revPerTon: 7500 },
+  { id: 'B2', week: 2, dest: 'SG',  tons: 100, cargo: 'general',    due: 17, revPerTon: 4000 },
+  { id: 'B3', week: 2, dest: 'CM',  tons: 3,   cargo: 'highvalue',  due: 9,  revPerTon: 20000 },
+  { id: 'B4', week: 2, dest: 'KK',  tons: 25,  cargo: 'perishable', due: 10, revPerTon: 3500, maxDays: 2 },
+  { id: 'B5', week: 2, dest: 'HY',  tons: 40,  cargo: 'general',    due: 13, revPerTon: 3500 },
+  { id: 'C1', week: 3, dest: 'SH',  tons: 120, cargo: 'general',    due: 31, revPerTon: 4200 },
+  { id: 'C2', week: 3, dest: 'KM',  tons: 40,  cargo: 'perishable', due: 22, revPerTon: 7500, maxDays: 8 },
+  { id: 'C3', week: 3, dest: 'QD',  tons: 60,  cargo: 'heavy',      due: 33, revPerTon: 5500 },
+  { id: 'C4', week: 3, dest: 'PK',  tons: 15,  cargo: 'general',    due: 19, revPerTon: 4000 },
+  { id: 'C5', week: 3, dest: 'SH',  tons: 2,   cargo: 'highvalue',  due: 21, revPerTon: 60000, rush: true },
+  { id: 'D1', week: 4, dest: 'QD',  tons: 100, cargo: 'general',    due: 40, revPerTon: 4500 },
+  { id: 'D2', week: 4, dest: 'SH',  tons: 30,  cargo: 'perishable', due: 40, revPerTon: 15000, maxDays: 16 },
+  { id: 'D3', week: 4, dest: 'HAN', tons: 20,  cargo: 'general',    due: 32, revPerTon: 6000 },
+  { id: 'D4', week: 4, dest: 'SG',  tons: 50,  cargo: 'general',    due: 33, revPerTon: 4500 },
+  { id: 'D5', week: 4, dest: 'KM',  tons: 5,   cargo: 'highvalue',  due: 28, revPerTon: 40000, rush: true }
 ];
 
-// การ์ดเหตุการณ์: เปิดอัตโนมัติเมื่อเริ่มสัปดาห์นั้น
+// การ์ดเหตุการณ์
+// known: รู้ตั้งแต่เริ่มสัปดาห์ (เปลี่ยนตัวเลขให้ต้องคำนวณใหม่)
+// risk: เห็นแค่พยากรณ์และโอกาสเกิด ผลจริงเปิดตอนจบสัปดาห์ (ทุกทีมในห้องได้ผลเดียวกัน)
+const southRoad = (route) => ['HY', 'PK', 'SG'].includes(route.id.split('-')[0]) && route.legs.some(l => l[0] === 'road');
 export const EVENTS = {
-  3: { title: 'น้ำท่วมภาคใต้', text: 'รถบรรทุกไปหาดใหญ่และภูเก็ตใช้เวลาเพิ่ม 2 วันในสัปดาห์นี้', delay: 2,
-       applies: (route) => ['HY', 'PK'].includes(route.id.split('-')[0]) && route.legs.some(l => l[0] === 'road') },
-  4: { title: 'ท่าเรือเซี่ยงไฮ้แออัด', text: 'เรือที่ไปหรือผ่านเซี่ยงไฮ้ใช้เวลาเพิ่ม 3 วันในสัปดาห์นี้', delay: 3,
-       applies: (route) => route.id === 'SH-sea' || route.id === 'QD-searail' }
+  2: { known: { title: 'ราคาน้ำมันขึ้น', text: 'ค่ารถบรรทุกทั้งรถบริษัทและรถเช่าแพงขึ้น 20% ในสัปดาห์นี้', roadMult: 1.2 } },
+  3: { risk:  { title: 'พยากรณ์: พายุเข้าภาคใต้', text: 'โอกาส 50% ที่รถบรรทุกไปหาดใหญ่ ภูเก็ต และสิงคโปร์ จะใช้เวลาเพิ่ม 3 วัน ผลจริงรู้ตอนจบสัปดาห์', prob: 0.5, delay: 3, applies: southRoad } },
+  4: { known: { title: 'รถไฟเหมาขบวน', text: 'ถ้าทีมส่งทางรถไฟรวมครบ 60 ตันในสัปดาห์นี้ ค่ารถไฟทุกตันลด 25%', railBulk: { minTons: 60, mult: 0.75 } },
+       risk:  { title: 'พยากรณ์: ท่าเรือเซี่ยงไฮ้แออัด', text: 'โอกาส 40% ที่เรือไปหรือผ่านเซี่ยงไฮ้จะใช้เวลาเพิ่ม 4 วัน ผลจริงรู้ตอนจบสัปดาห์', prob: 0.4, delay: 4, applies: (route) => route.id === 'SH-sea' || route.id === 'QD-searail' } }
 };
 
 export const DAY_NAMES = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];

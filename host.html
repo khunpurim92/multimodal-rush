@@ -16,7 +16,7 @@
 import { db, hashPin } from './js/db.js';
 import { ORDERS, EVENTS, DESTS, RULES } from './js/data.js';
 import * as E from './js/engine.js';
-import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings } from './js/common.js';
+import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards } from './js/common.js';
 import { HERO_WIDE } from './js/hero.js';
 
 const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
@@ -101,14 +101,14 @@ function header() {
 
 function board(showSubs) {
   const st = standings(S.teams, S.results);
-  const max = Math.max(1, ...st.map(t => t.cumulative));
+  const max = Math.max(1, ...st.map(t => Math.abs(t.cumulative)));
   const subIds = new Set(S.subs.map(s => s.team_id));
   if (!st.length) return '<p class="muted">ยังไม่มีทีมเข้าห้อง</p>';
   return st.map((t, i) => {
     const wk = t.weeks.find(w => w.week === S.room.week);
-    const status = showSubs ? (subIds.has(t.id) ? '<span class="tag ok">ส่งแผนแล้ว</span>' : '<span class="tag idle">กำลังวางแผน</span>') : wk ? `<span class="tag idle">สัปดาห์นี้ ${baht(wk.week_cost)}</span>` : '';
+    const status = showSubs ? (subIds.has(t.id) ? '<span class="tag ok">ส่งแผนแล้ว</span>' : '<span class="tag idle">กำลังวางแผน</span>') : wk ? `<span class="tag ${wk.week_cost >= 0 ? 'ok' : 'bad'}">สัปดาห์นี้ ${baht(wk.week_cost)}</span>` : '';
     return `<div class="lbrow"><span class="rk">${i + 1}</span><span class="sw" style="background:${t.color}"></span>
-      <div class="mid"><div class="nm"><span>${esc(t.name)}</span><span>${baht(t.cumulative)}</span></div><div class="bar"><i style="width:${Math.round(t.cumulative / max * 100)}%;background:${t.color}"></i></div></div>${status}</div>`;
+      <div class="mid"><div class="nm"><span>${esc(t.name)}</span><span style="${t.cumulative < 0 ? 'color:#B42A17' : ''}">${baht(t.cumulative)}</span></div><div class="bar"><i style="width:${Math.round(Math.abs(t.cumulative) / max * 100)}%;background:${t.cumulative < 0 ? 'repeating-linear-gradient(45deg,' + t.color + ' 0 6px,#fff 6px 9px)' : t.color}"></i></div></div>${status}</div>`;
   }).join('');
 }
 
@@ -133,11 +133,10 @@ function render() {
       <section style="display:flex;flex-direction:column;gap:14px"><div class="card" style="overflow:hidden">${HERO_WIDE}</div>
         <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>เริ่มเกม สัปดาห์ 1</button></section></div>`;
   } else if (r.phase === 'planning') {
-    const ev = EVENTS[r.week];
     const rush = ORDERS.find(o => o.week === r.week && o.rush);
     const subN = S.subs.length;
     body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
-      <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:23px">ต้นทุนสะสม (ยิ่งน้อยยิ่งดี)</h2><span style="font-weight:600">ส่งแผนแล้ว ${subN} จาก ${S.teams.length} ทีม</span></div>${board(true)}</section>
+      <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:23px">กำไรสะสม (ยิ่งมากยิ่งดี)</h2><span style="font-weight:600">ส่งแผนแล้ว ${subN} จาก ${S.teams.length} ทีม</span></div>${board(true)}</section>
       <section style="display:flex;flex-direction:column;gap:14px">
         <div class="card" style="overflow:hidden">${HERO_WIDE}</div>
         <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:19px">ควบคุมเกม</h2>
@@ -146,13 +145,14 @@ function render() {
           <details class="qr" ${S.qrOpen ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:600">คิวอาร์โค้ดเข้าห้อง (สำหรับทีมที่มาช้า)</summary><div style="margin-top:8px">${qrSVG(200)}</div></details>
           <div class="grid2"><button class="btn" data-act="plus">เพิ่ม 1 นาที</button><button class="btn" data-act="pause">${r.paused_left != null ? 'เดินเวลาต่อ' : 'หยุดเวลา'}</button></div>
         </div>
-        ${ev ? `<div class="event"><b class="h" style="font-size:17px">เหตุการณ์สัปดาห์นี้: ${esc(ev.title)}</b><div class="small">${esc(ev.text)}</div></div>` : ''}
+        ${eventCards(r.week)}
       </section></div>`;
   } else if (r.phase === 'results') {
     const last = r.week >= RULES.weeks;
     body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
       <section class="card pad lb"><h2 style="font-size:23px">ผลหลังจบสัปดาห์ ${r.week}</h2>${board(false)}</section>
       <section style="display:flex;flex-direction:column;gap:14px">
+        ${eventCards(r.week, EVENTS[r.week]?.risk ? !!(S.results.find(x => x.week === r.week)?.data?.riskHit) : undefined)}
         <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><p style="margin:0">ให้แต่ละทีมดูผลบนเครื่องตัวเอง แล้วกดไปต่อเมื่อพร้อม</p>
         ${last ? '<button class="btn red big" data-act="finish">จบเกมและเปิดช่วงสรุป</button>' : `<button class="btn red big" data-act="next">เริ่มสัปดาห์ ${r.week + 1}</button>`}</div>
       </section></div>`;
@@ -166,15 +166,15 @@ function render() {
 function perOrder(team) {
   const map = {};
   for (const w of team.weeks) for (const l of w.data.lines) {
-    const m = map[l.order_id] ||= { cost: 0, parts: [], defer: 0, final: 0 };
-    m.cost += l.cost;
-    if (l.deferred) { if (l.finalPenalty) m.final += l.tons; else m.defer++; continue; }
+    const m = map[l.order_id] ||= { profit: 0, parts: [], defer: 0, final: 0 };
+    m.profit += l.profit;
+    if (l.deferred) { if (l.finalClaim) m.final += l.tons; else m.defer++; continue; }
     const full = l.tons === ORDERS.find(o => o.id === l.order_id)?.tons;
     m.parts.push(l.shipped ? `${l.route_name}${full ? '' : ' ' + l.tons + ' ตัน'}${l.spoiled ? ' ของเสีย' : l.lateDays ? ' ช้า ' + l.lateDays + ' วัน' : ' ทันเวลา'}` : l.note);
   }
   for (const m of Object.values(map)) {
     if (m.defer) m.parts.push(`เลื่อนไปสัปดาห์หน้า ${m.defer} ครั้ง`);
-    if (m.final) m.parts.push(`ค้างเมื่อจบเกม ${m.final} ตัน`);
+    if (m.final) m.parts.push(`ไม่ได้ส่งเมื่อจบเกม ${m.final} ตัน`);
   }
   return map;
 }
@@ -184,23 +184,23 @@ function debrief() {
   const best = st[0], worst = st[st.length - 1];
   const pb = perOrder(best), pw = perOrder(worst);
   const diffs = ORDERS.map(o => ({ o, b: pb[o.id], w: pw[o.id] })).filter(x => x.b && x.w)
-    .map(x => ({ ...x, d: x.w.cost - x.b.cost })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 4);
+    .map(x => ({ ...x, d: x.b.profit - x.w.profit })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 4);
   const card = (t, i) => {
     const ot = t.weeks.reduce((s, w) => s + w.data.lines.filter(l => l.shipped && !l.lateDays && !l.spoiled).length, 0);
-    const bl = t.weeks.length ? t.weeks[t.weeks.length - 1].data.lines.filter(l => l.finalPenalty).reduce((s, l) => s + l.tons, 0) : 0;
+    const bl = t.weeks.length ? t.weeks[t.weeks.length - 1].data.lines.filter(l => l.finalClaim).reduce((s, l) => s + l.tons, 0) : 0;
     return `<div class="card pad" style="outline:3px solid ${t.color};display:flex;gap:14px;align-items:center">
       <span style="width:56px;height:56px;border-radius:14px;background:${t.color};flex:none"></span>
       <div><div class="small" style="font-weight:600">อันดับ ${i} · ${esc(t.name)}</div><div class="h" style="font-size:30px">${baht(t.cumulative)}</div>
       <div class="small muted">ส่งถึงทันเวลา ${ot} เที่ยว · ค้างเมื่อจบเกม ${bl} ตัน</div></div></div>`;
   };
-  const rows = diffs.map(x => `<tr><th scope="row">${x.o.id} ${esc(DESTS[x.o.dest])} ${x.o.tons} ต.</th><td>${esc(x.b.parts.join(' · '))}<div class="small muted">${baht(x.b.cost)}</div></td><td>${esc(x.w.parts.join(' · '))}<div class="small muted">${baht(x.w.cost)}</div></td><td class="h" style="font-size:18px">${baht(Math.abs(x.d))}</td></tr>`).join('');
+  const rows = diffs.map(x => `<tr><th scope="row">${x.o.id} ${esc(DESTS[x.o.dest])} ${x.o.tons} ต.</th><td>${esc(x.b.parts.join(' · '))}<div class="small muted">กำไร ${baht(x.b.profit)}</div></td><td>${esc(x.w.parts.join(' · '))}<div class="small muted">กำไร ${baht(x.w.profit)}</div></td><td class="h" style="font-size:18px">${baht(Math.abs(x.d))}</td></tr>`).join('');
   return `<h1 style="font-size:30px">ทีมไหนคิดต่างกันตรงไหน</h1>
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${card(best, 1)}${st.length > 1 ? card(worst, st.length) : ''}</div>
     ${st.length > 1 ? `<h2 style="font-size:20px">งานที่สองทีมต่างกันมากที่สุด</h2>
     <section class="card tbl"><table class="t"><thead><tr><th scope="col" style="width:20%">งาน</th><th scope="col" style="width:32%">${esc(best.name)}</th><th scope="col" style="width:32%">${esc(worst.name)}</th><th scope="col" style="width:16%">ส่วนต่าง</th></tr></thead><tbody>${rows}</tbody></table></section>` : ''}
     <div class="event"><b class="h" style="font-size:17px">ประเด็นให้ทีมเล่าตอนนำเสนอ</b>
-      <div>ทีมที่ต้นทุนต่ำสุดยอมส่งช้าหรือเลื่อนงานตรงไหน และคุ้มเพราะอะไร</div>
-      <div>เมื่อเรือเต็ม แต่ละทีมเลือกว่างานไหนได้ขึ้นเรือก่อนอย่างไร</div></div>
+      <div>ทีมที่กำไรสูงสุดยอมจ่ายแพงเพื่อส่งให้ทัน หรือยอมส่งช้าตรงไหน และคิดอย่างไรว่าคุ้ม</div>
+      <div>เมื่อเรือหรือรถบริษัทไม่พอ แต่ละทีมเลือกว่างานไหนได้ก่อนอย่างไร และรับมือการ์ดพยากรณ์อย่างไร</div></div>
     <section class="card pad lb"><h2 style="font-size:20px">อันดับสุดท้าย</h2>${board(false)}</section>
     <div><button class="btn dark" data-act="csv">ดาวน์โหลดผลทั้งห้อง (CSV)</button></div>`;
 }
@@ -237,10 +237,12 @@ async function endWeek() {
   const plans = await db.getPlans(ids, week);
   const all = await db.listResults(ids);
   const rows = [];
+  const risk = EVENTS[week]?.risk;
+  const riskHit = risk ? Math.random() < risk.prob : false;
   for (const t of S.teams) {
     const prev = all.find(x => x.team_id === t.id && x.week === week - 1);
     const orders = E.teamOrdersForWeek(week, r.rush_released, prev ? prev.data : null);
-    const res = E.computeWeek({ week, orders, plans: plans.filter(p => p.team_id === t.id), isLastWeek: week >= RULES.weeks });
+    const res = E.computeWeek({ week, orders, plans: plans.filter(p => p.team_id === t.id), isLastWeek: week >= RULES.weeks, riskHit });
     rows.push({ team_id: t.id, week, data: res, week_cost: res.total, cumulative: (prev ? Number(prev.cumulative) : 0) + res.total });
   }
   await db.saveResults(rows);
@@ -248,9 +250,9 @@ async function endWeek() {
 }
 
 function downloadCSV() {
-  const lines = [['ทีม', 'สัปดาห์', 'งาน', 'ปลายทาง', 'เส้นทาง', 'ตัน', 'ออกวันที่', 'ถึงวันที่', 'กำหนด', 'ช้า(วัน)', 'ต้นทุน', 'ทีมคำนวณได้']];
+  const lines = [['ทีม', 'สัปดาห์', 'งาน', 'ปลายทาง', 'เส้นทาง', 'ตัน', 'ออกวันที่', 'ถึงวันที่', 'กำหนด', 'ช้า(วัน)', 'ค่าจ้าง', 'ค่าขนส่ง', 'ค่าปรับ/ค่าเก็บ', 'กำไร', 'ทีมคำนวณค่าขนส่ง']];
   for (const t of S.teams) for (const w of S.results.filter(x => x.team_id === t.id).sort((a, b) => a.week - b.week))
-    for (const l of w.data.lines) lines.push([t.name, w.week, l.order_id, DESTS[l.dest], l.route_name, l.tons, l.depart ?? '', l.arrive ?? '', l.due ?? '', l.lateDays ?? '', Math.round(l.cost), l.est_cost ?? '']);
+    for (const l of w.data.lines) lines.push([t.name, w.week, l.order_id, DESTS[l.dest], l.route_name, l.tons, l.depart ?? '', l.arrive ?? '', l.due ?? '', l.lateDays ?? '', Math.round(l.revenue || 0), Math.round(l.cost || 0), Math.round((l.penalty || 0) + (l.holding || 0)), Math.round(l.profit || 0), l.est_cost ?? '']);
   const csv = '\ufeff' + lines.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
