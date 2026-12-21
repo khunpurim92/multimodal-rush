@@ -38,7 +38,7 @@ $('#hero').innerHTML = HERO;
 $('#logo').innerHTML = logo('l');
 $('#mock').innerHTML = mockBanner();
 const params = new URLSearchParams(location.search);
-if (params.get('room')) $('#code').value = params.get('room').toUpperCase();
+if (params.get('room')) { $('#code').value = params.get('room').toUpperCase(); $('#name').focus(); }
 
 let color = TEAM_COLORS[0].color;
 function drawColors() {

@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/vendor/qrcode.js"></script>
 </head>
 <body>
 <div class="wrap" id="app"><p>กำลังโหลด…</p></div>
@@ -73,9 +74,17 @@ async function refresh() {
     render();
   } catch (e) { console.error(e); }
 }
+document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.qr')) S.qrOpen = e.target.open; }, true);
+
 function tick() {
   const t = $('#timer'); if (!t || !S.room) return;
   const left = secondsLeft(S.room); t.textContent = fmtClock(left); t.classList.toggle('low', left <= 60);
+}
+
+function joinURL() { return location.origin + location.pathname.replace(/host\.html$/, '') + 'index.html?room=' + code; }
+function qrSVG(size) {
+  const q = qrcode(0, 'M'); q.addData(joinURL()); q.make();
+  return `<div style="width:${size}px;max-width:100%;background:#fff;border-radius:14px;padding:10px;line-height:0">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'คิวอาร์โค้ดเข้าห้อง ' + code })}</div>`;
 }
 
 function header() {
@@ -107,12 +116,19 @@ function render() {
   const r = S.room;
   let body = '';
   if (r.phase === 'lobby') {
-    const url = location.origin + location.pathname.replace(/host\.html$/, '') + 'index.html?room=' + code;
     body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
-      <section class="card pad" style="display:flex;flex-direction:column;gap:14px;align-items:flex-start">
-        <div class="small muted">ให้นักศึกษาเปิด</div><div class="h" style="font-size:22px;word-break:break-all">${esc(url)}</div>
-        <div class="small muted">แล้วใส่รหัสห้อง</div><div class="code">${esc(code)}</div>
-        <div class="weeks" style="flex-wrap:wrap">${S.teams.map(t => `<span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${t.color};margin-right:6px"></span>${esc(t.name)}</span>`).join('') || '<span>รอทีมแรก…</span>'}</div>
+      <section class="card pad" style="display:flex;flex-wrap:wrap;gap:24px;align-items:center">
+        ${qrSVG(320)}
+        <div style="display:flex;flex-direction:column;gap:10px;flex:1 1 260px;min-width:0">
+          <div class="h" style="font-size:24px">สแกนเพื่อเข้าห้อง</div>
+          <div class="small muted">หรือเปิดลิงก์แล้วใส่รหัสห้อง</div>
+          <div style="font-weight:600;word-break:break-all">${esc(joinURL().replace(/\?room=.*$/, ''))}</div>
+          <div class="code">${esc(code)}</div>
+        </div>
+        <div style="flex-basis:100%;display:flex;flex-direction:column;gap:8px">
+          <div class="small" style="font-weight:600">ทีมที่เข้ามาแล้ว ${S.teams.length} ทีม</div>
+          <div class="weeks" style="flex-wrap:wrap">${S.teams.map(t => `<span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${t.color};margin-right:6px"></span>${esc(t.name)}</span>`).join('') || '<span>รอทีมแรก…</span>'}</div>
+        </div>
       </section>
       <section style="display:flex;flex-direction:column;gap:14px"><div class="card" style="overflow:hidden">${HERO_WIDE}</div>
         <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>เริ่มเกม สัปดาห์ 1</button></section></div>`;
@@ -127,6 +143,7 @@ function render() {
         <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:19px">ควบคุมเกม</h2>
           <button class="btn dark" data-act="end">จบสัปดาห์ ${r.week} และประมวลผล</button>
           ${rush ? `<button class="btn" data-act="rush" ${r.rush_released ? 'disabled' : ''}>${r.rush_released ? 'ปล่อยงานด่วนแล้ว' : `ปล่อยงานด่วนวันพุธ (${rush.id} ${DESTS[rush.dest]} ${rush.tons} ตัน)`}</button>` : ''}
+          <details class="qr" ${S.qrOpen ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:600">คิวอาร์โค้ดเข้าห้อง (สำหรับทีมที่มาช้า)</summary><div style="margin-top:8px">${qrSVG(200)}</div></details>
           <div class="grid2"><button class="btn" data-act="plus">เพิ่ม 1 นาที</button><button class="btn" data-act="pause">${r.paused_left != null ? 'เดินเวลาต่อ' : 'หยุดเวลา'}</button></div>
         </div>
         ${ev ? `<div class="event"><b class="h" style="font-size:17px">เหตุการณ์สัปดาห์นี้: ${esc(ev.title)}</b><div class="small">${esc(ev.text)}</div></div>` : ''}
