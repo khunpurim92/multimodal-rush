@@ -66,3 +66,7 @@ create policy "class_all" on teams for all using (true) with check (true);
 create policy "class_all" on plans for all using (true) with check (true);
 create policy "class_all" on submissions for all using (true) with check (true);
 create policy "class_all" on results for all using (true) with check (true);
+
+-- ให้หน้าเว็บ (บทบาท anon) เข้าถึงตารางได้ โปรเจกต์ใหม่ของ Supabase ไม่ได้เปิดสิทธิ์นี้ให้เอง
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on rooms, teams, plans, submissions, results to anon, authenticated;
