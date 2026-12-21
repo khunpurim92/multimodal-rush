@@ -5,9 +5,9 @@ import { ROUTES } from '../js/data.js';
 const run = (week, plans, opts = {}) => E.computeWeek({ week, orders: E.teamOrdersForWeek(week, true, opts.prev || null), plans, isLastWeek: week === 4, riskHit: !!opts.risk });
 const line = (r, id) => r.lines.find(l => l.order_id === id && l.shipped);
 
-// รถบรรทุกคิดเต็มคัน: A3 ภูเก็ต 8 ตัน = 1 คัน × 850 กม. × 50 บาท
+// รถบรรทุกคิดเต็มคัน: A3 ภูเก็ต 8 ตัน = 1 คัน × 860 กม. × 50 บาท
 let r = run(1, [{ order_id: 'A3', slot: 1, route_id: 'PK-road', tons: 8 }]);
-assert.equal(line(r, 'A3').freight, 42500);
+assert.equal(line(r, 'A3').freight, 43000);
 assert.equal(line(r, 'A3').revenue, 64000);
 
 // รถบริษัท 8 คัน ใช้กับเที่ยวไกลก่อน ที่เหลือเช่า
@@ -17,10 +17,10 @@ r = run(1, [
   { order_id: 'A4', slot: 1, route_id: 'HY-road', tons: 50 },   // 3 คัน 950 กม.
   { order_id: 'A5', slot: 1, route_id: 'VTE-road', tons: 30 }   // 2 คัน 640 กม.
 ]);
-assert.equal(line(r, 'A4').freight, 3 * 950 * 50);
-assert.equal(line(r, 'A1').freight, 2 * 700 * 50);
+assert.equal(line(r, 'A4').freight, 3 * 930 * 50);
+assert.equal(line(r, 'A1').freight, 2 * 690 * 50);
 assert.equal(line(r, 'A5').freight, 2 * 640 * 50);
-assert.equal(line(r, 'A2').freight, (1 * 50 + 2 * 75) * 450);   // เหลือรถบริษัท 1 คัน
+assert.equal(line(r, 'A2').freight, (1 * 50 + 2 * 75) * 445);   // เหลือรถบริษัท 1 คัน
 assert.equal(r.trucks, 10);
 
 // ส่งช้าหักค่าจ้าง 10% ต่อวัน: A1 รถไฟถึงวันที่ 6 กำหนด 5
@@ -34,7 +34,7 @@ assert.ok(r.total < 0 && r.revenue === 0);
 
 // น้ำมันขึ้นสัปดาห์ 2: รถบรรทุก +20%
 r = run(2, [{ order_id: 'B4', slot: 1, route_id: 'KK-road', tons: 25 }]);
-assert.equal(line(r, 'B4').freight, Math.round(2 * 450 * 50 * 1.2));
+assert.equal(line(r, 'B4').freight, Math.round(2 * 445 * 50 * 1.2));
 
 // เรือคิดต่อตู้ และมี 8 ตู้: C1 6 ตู้ + C3 3 ตู้ → C3 ได้ 2 ตู้ (40 ตัน)
 r = run(3, [{ order_id: 'C1', slot: 1, route_id: 'SH-sea', tons: 120 }, { order_id: 'C3', slot: 1, route_id: 'QD-sea', tons: 60 }]);

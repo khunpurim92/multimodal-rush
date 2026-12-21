@@ -58,6 +58,11 @@ export const NODES = {
 };
 // จุดผ่าน (ไม่แสดงชื่อ)
 export const WAY = {
+  // ถนน
+  TAK: [16.88, 99.13], SRB: [14.53, 100.91], UD: [17.41, 102.79], PBI: [13.11, 99.94], RN: [9.96, 98.64], TKP: [8.87, 98.35], SDO: [6.64, 100.42],
+  // ทางรถไฟ
+  AYT: [14.35, 100.57], LBR: [14.80, 100.65], PSL: [16.82, 100.26], UTD: [17.62, 100.10], DCH: [17.98, 100.05], KKO: [14.59, 101.00], BYI: [15.59, 102.43],
+  NPT: [13.82, 100.06], RBR: [13.54, 99.81], TSO: [8.16, 99.68], AST: [6.12, 100.37],
   NSW: [15.70, 100.12], LPG: [18.29, 99.49], CK: [20.26, 100.41], LNT: [20.95, 101.40], JH: [22.01, 100.80], PU: [22.78, 100.97],
   VV: [18.92, 102.45], HH: [12.57, 99.95], CP: [10.50, 99.18], NST: [8.43, 99.96], PL: [7.62, 100.07], BW: [5.40, 100.37], JB: [1.49, 103.74],
   PNG: [8.45, 98.53], VINH: [18.67, 105.68], LS: [18.39, 105.17], GY: [26.65, 106.63], WH: [30.59, 114.31], NC: [28.68, 115.86],
@@ -75,54 +80,54 @@ export const DESTS = {
 // legs: [mode, km], transfers: จุดขนถ่าย, borders: ด่าน, path: เส้นบนแผนที่
 export const ROUTES = {
   CM: [
-    { id: 'CM-road', name: 'รถบรรทุก', legs: [['road', 700]], transfers: 0, borders: 0, path: [['BKK', 'NSW', 'LPG', 'CM']] },
-    { id: 'CM-rail', name: 'รถไฟ', legs: [['rail', 750, 'north']], transfers: 2, borders: 0, path: [['BKK', 'NSW', 'LPG', 'CM']] },
+    { id: 'CM-road', name: 'รถบรรทุก', legs: [['road', 690]], transfers: 0, borders: 0, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CM']] },
+    { id: 'CM-rail', name: 'รถไฟ', legs: [['rail', 750, 'north']], transfers: 2, borders: 0, path: [['BKK', 'AYT', 'LBR', 'PSL', 'UTD', 'DCH', 'LPG', 'CM']] },
     { id: 'CM-air',  name: 'เครื่องบิน', legs: [['air', 600]], transfers: 2, borders: 0, path: 'air' }
   ],
   KK: [
-    { id: 'KK-road', name: 'รถบรรทุก', legs: [['road', 450]], transfers: 0, borders: 0, path: [['BKK', 'KR', 'KK']] },
-    { id: 'KK-rail', name: 'รถไฟ', legs: [['rail', 450, 'ne']], transfers: 2, borders: 0, path: [['BKK', 'KR', 'KK']] }
+    { id: 'KK-road', name: 'รถบรรทุก', legs: [['road', 445]], transfers: 0, borders: 0, path: [['BKK', 'SRB', 'KR', 'KK']] },
+    { id: 'KK-rail', name: 'รถไฟ', legs: [['rail', 450, 'ne']], transfers: 2, borders: 0, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK']] }
   ],
   HY: [
-    { id: 'HY-road',    name: 'รถบรรทุก', legs: [['road', 950]], transfers: 0, borders: 0, path: [['BKK', 'HH', 'CP', 'SR', 'NST', 'PL', 'HY']] },
-    { id: 'HY-rail',    name: 'รถไฟ', legs: [['rail', 950, 'south']], transfers: 2, borders: 0, path: [['BKK', 'HH', 'CP', 'SR', 'NST', 'PL', 'HY']] },
+    { id: 'HY-road',    name: 'รถบรรทุก', legs: [['road', 930]], transfers: 0, borders: 0, path: [['BKK', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY']] },
+    { id: 'HY-rail',    name: 'รถไฟ', legs: [['rail', 945, 'south']], transfers: 2, borders: 0, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY']] },
     { id: 'HY-coastal', name: 'เรือชายฝั่งผ่านสงขลา', legs: [['coastal', 900]], transfers: 2, borders: 0, path: [['LCB', 'G1', 'C1', 'C2', 'C3', 'SK']] },
     { id: 'HY-air',     name: 'เครื่องบิน', legs: [['air', 800]], transfers: 2, borders: 0, path: 'air' }
   ],
   PK: [
-    { id: 'PK-road', name: 'รถบรรทุก', legs: [['road', 850]], transfers: 0, borders: 0, path: [['BKK', 'HH', 'CP', 'SR', 'PNG', 'PK']] },
-    { id: 'PK-rail', name: 'รถไฟถึงสุราษฎร์ฯ แล้วต่อรถบรรทุก', legs: [['rail', 650, 'south'], ['road', 290]], transfers: 2, borders: 0, path: [['BKK', 'HH', 'CP', 'SR'], ['SR', 'PNG', 'PK']] },
+    { id: 'PK-road', name: 'รถบรรทุก', legs: [['road', 860]], transfers: 0, borders: 0, path: [['BKK', 'PBI', 'HH', 'CP', 'RN', 'TKP', 'PNG', 'PK']] },
+    { id: 'PK-rail', name: 'รถไฟถึงสุราษฎร์ฯ แล้วต่อรถบรรทุก', legs: [['rail', 650, 'south'], ['road', 290]], transfers: 2, borders: 0, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR'], ['SR', 'PNG', 'PK']] },
     { id: 'PK-air',  name: 'เครื่องบิน', legs: [['air', 700]], transfers: 2, borders: 0, path: 'air' }
   ],
   VTE: [
-    { id: 'VTE-road', name: 'รถบรรทุกข้ามสะพานมิตรภาพ', legs: [['road', 640]], transfers: 0, borders: 1, path: [['BKK', 'KR', 'KK', 'NK', 'VTE']] },
-    { id: 'VTE-rail', name: 'รถไฟผ่านหนองคาย', legs: [['rail', 640, 'ne']], transfers: 2, borders: 1, path: [['BKK', 'KR', 'KK', 'NK', 'VTE']] }
+    { id: 'VTE-road', name: 'รถบรรทุกข้ามสะพานมิตรภาพ', legs: [['road', 640]], transfers: 0, borders: 1, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE']] },
+    { id: 'VTE-rail', name: 'รถไฟผ่านหนองคาย', legs: [['rail', 630, 'ne']], transfers: 2, borders: 1, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE']] }
   ],
   HAN: [
-    { id: 'HAN-road', name: 'รถบรรทุกผ่านลาว', legs: [['road', 1500]], transfers: 0, borders: 2, path: [['BKK', 'KR', 'KK', 'NK', 'VTE', 'LS', 'VINH', 'HAN']] },
+    { id: 'HAN-road', name: 'รถบรรทุกผ่านลาว', legs: [['road', 1500]], transfers: 0, borders: 2, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE', 'LS', 'VINH', 'HAN']] },
     { id: 'HAN-sea',  name: 'เรือไปไฮฟอง แล้วต่อรถบรรทุก', legs: [['ocean', 2700, 'asean'], ['road', 120]], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'V1', 'V2', 'V3', 'HP'], ['HP', 'HAN']] }
   ],
   SG: [
-    { id: 'SG-road', name: 'รถบรรทุกผ่านมาเลเซีย', legs: [['road', 1900]], transfers: 0, borders: 2, path: [['BKK', 'HH', 'CP', 'SR', 'NST', 'PL', 'HY', 'PB', 'BW', 'KL', 'JB', 'SG']] },
-    { id: 'SG-rail', name: 'รถไฟผ่านปาดังเบซาร์', legs: [['rail', 1950, 'south']], transfers: 2, borders: 2, path: [['BKK', 'HH', 'CP', 'SR', 'NST', 'PL', 'HY', 'PB', 'BW', 'KL', 'JB', 'SG']] },
+    { id: 'SG-road', name: 'รถบรรทุกผ่านมาเลเซีย', legs: [['road', 1880]], transfers: 0, borders: 2, path: [['BKK', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY', 'SDO', 'AST', 'BW', 'KL', 'JB', 'SG']] },
+    { id: 'SG-rail', name: 'รถไฟผ่านปาดังเบซาร์', legs: [['rail', 1950, 'south']], transfers: 2, borders: 2, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY', 'PB', 'AST', 'BW', 'KL', 'JB', 'SG']] },
     { id: 'SG-sea',  name: 'เรือจากแหลมฉบัง', legs: [['ocean', 1500, 'asean']], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'M1', 'M2', 'M3', 'SG']] },
     { id: 'SG-air',  name: 'เครื่องบิน', legs: [['air', 1400]], transfers: 2, borders: 1, path: 'air' }
   ],
   KM: [
-    { id: 'KM-road', name: 'รถบรรทุกเส้นทาง R3A', legs: [['road', 1800]], transfers: 0, borders: 2, path: [['BKK', 'NSW', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM']] },
-    { id: 'KM-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 1680, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'KR', 'KK', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM']] },
+    { id: 'KM-road', name: 'รถบรรทุกเส้นทาง R3A', legs: [['road', 1880]], transfers: 0, borders: 2, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM']] },
+    { id: 'KM-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 1680, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM']] },
     { id: 'KM-air',  name: 'เครื่องบิน', legs: [['air', 1600]], transfers: 2, borders: 1, path: 'air' }
   ],
   SH: [
     { id: 'SH-sea',  name: 'เรือตรงจากแหลมฉบัง', legs: [['ocean', 4100, 'china']], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SH']] },
-    { id: 'SH-road', name: 'รถบรรทุกผ่านลาว–จีน', legs: [['road', 3800]], transfers: 0, borders: 2, path: [['BKK', 'NSW', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
-    { id: 'SH-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 3700, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'KR', 'KK', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
+    { id: 'SH-road', name: 'รถบรรทุกผ่านลาว–จีน', legs: [['road', 3880]], transfers: 0, borders: 2, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
+    { id: 'SH-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 3700, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
     { id: 'SH-air',  name: 'เครื่องบินจากสุวรรณภูมิ', legs: [['air', 2900]], transfers: 2, borders: 1, path: 'air' }
   ],
   QD: [
     { id: 'QD-sea',     name: 'เรือตรงจากแหลมฉบัง', legs: [['ocean', 5000, 'china']], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'Q1', 'Q2', 'QD']] },
     { id: 'QD-searail', name: 'เรือถึงเซี่ยงไฮ้ แล้วต่อรถไฟจีน', legs: [['ocean', 4100, 'china'], ['rail', 700, 'cn']], transfers: 3, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SH'], ['SH', 'YZ', 'LYG', 'QD']] },
-    { id: 'QD-rail',    name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 4300, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'KR', 'KK', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'WH', 'ZZ', 'JN', 'QD']] },
+    { id: 'QD-rail',    name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 4300, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'WH', 'ZZ', 'JN', 'QD']] },
     { id: 'QD-air',     name: 'เครื่องบิน', legs: [['air', 3300]], transfers: 2, borders: 1, path: 'air' }
   ]
 };

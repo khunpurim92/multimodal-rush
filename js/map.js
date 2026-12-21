@@ -41,6 +41,43 @@ const pill = (x, y, text, bg, ink, strong) => {
   return `<g class="lab" data-x="${x.toFixed(1)}" data-y="${y.toFixed(1)}" opacity="${strong ? 1 : 0.8}"><rect x="${(-w / 2).toFixed(0)}" y="-11" width="${w.toFixed(0)}" height="22" rx="6" fill="${bg}" stroke="#fff" stroke-width="1.5"/><text x="0" y="4" text-anchor="middle" fill="${ink}" font-size="12" font-weight="600">${esc(text)}</text></g>`;
 };
 
+// ถนนกับรางที่วิ่งแนวเดียวกันวาดเป็นเส้นคู่ขนาน (หน่วยแผนที่)
+const OFFSET = { road: -2.2, rail: 2.2 };
+function offsetLine(pts, off) {
+  if (!off || pts.length < 2) return pts;
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    // ไม่ขยับจุดต้นทางและปลายทาง ให้เส้นยังแตะเมือง
+    const k = (i === 0 || i === pts.length - 1) ? 0 : off;
+    return [p[0] - dy / L * k, p[1] + dx / L * k];
+  });
+}
+// สัญลักษณ์ของแต่ละโหมด (ความหนาคงที่เมื่อซูม)
+function lineStyle(mode, d, sel, dim) {
+  const m = MODES[mode], op = dim ? 0.45 : 1, ns = 'vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"';
+  const w = sel ? 1.5 : 1;
+  if (mode === 'rail') return `<g opacity="${op}">
+    <path d="${d}" ${ns} stroke="#fff" stroke-width="${12 * w}" stroke-linecap="round" opacity=".85"/>
+    <path d="${d}" ${ns} stroke="${m.color}" stroke-width="${9 * w}" stroke-dasharray="${2 * w} ${4 * w}"/>
+    <path d="${d}" ${ns} stroke="${m.color}" stroke-width="${3 * w}" stroke-linecap="round"/></g>`;
+  if (mode === 'road') return `<g opacity="${op}">
+    <path d="${d}" ${ns} stroke="#fff" stroke-width="${10 * w}" stroke-linecap="round" opacity=".85"/>
+    <path d="${d}" ${ns} stroke="${m.color}" stroke-width="${7 * w}" stroke-linecap="round"/>
+    <path d="${d}" ${ns} stroke="#fff" stroke-width="${1.6 * w}" stroke-dasharray="${6 * w} ${5 * w}"/></g>`;
+  // เรือ: เส้นประในทะเล
+  return `<g opacity="${op}">
+    <path d="${d}" ${ns} stroke="#fff" stroke-width="${8 * w}" stroke-linecap="round" opacity=".6"/>
+    <path d="${d}" ${ns} stroke="${m.color}" stroke-width="${4.5 * w}" stroke-dasharray="${12 * w} ${7 * w}" stroke-linecap="round"/></g>`;
+}
+const LEGEND = (() => {
+  const row = (mode, label) => {
+    const d = 'M4 9H46';
+    return `<span><svg width="50" height="18" viewBox="0 0 50 18" aria-hidden="true">${mode === 'air' ? `<path d="${d}" fill="none" stroke="${MODES.air.color}" stroke-width="4" stroke-dasharray="2 7" stroke-linecap="round"/>` : lineStyle(mode, d, false, false)}</svg>${label}</span>`;
+  };
+  return `<div class="gmap-legend">${row('road', 'ถนน')}${row('rail', 'ราง')}${row('coastal', 'เรือชายฝั่ง')}${row('ocean', 'เรือข้ามประเทศ')}${row('air', 'เครื่องบิน')}</div>`;
+})();
+
 export function routeBounds(dest) {
   const xs = [], ys = [];
   const add = ([x, y]) => { xs.push(x); ys.push(y); };
@@ -65,11 +102,11 @@ export function mapHTML(dest, selectedId) {
       labels += pill(arc.mid[0], arc.mid[1], `บิน ${fmt(r.legs[0][1])} กม.`, m.color, m.ink, sel || !selectedId);
       continue;
     }
-    ls.forEach((pts, j) => {
+    ls.forEach((raw, j) => {
       const [mode, km] = r.legs[j]; const m = MODES[mode];
+      const pts = offsetLine(raw, OFFSET[mode] || 0);
       const d = 'M' + pts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L');
-      lines += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${sel ? 11 : 6}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="${dim ? 0.3 : 0.9}"/>`;
-      lines += `<path d="${d}" fill="none" stroke="${m.color}" stroke-width="${sel ? 7 : 3.5}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="${dim ? 0.45 : 1}"/>`;
+      lines += lineStyle(mode, d, sel, dim);
       const mid = midOf(pts);
       labels += pill(mid[0], mid[1], `${m.short} ${fmt(km)} กม.`, m.color, m.ink, sel || !selectedId);
       r.path[j].forEach(k => { if (NODES[k]) used.add(k); });
@@ -90,6 +127,7 @@ export function mapHTML(dest, selectedId) {
       <g id="gscale" class="lab" data-x="0" data-y="0"></g>
     </svg>
     <div class="gmap-ctl"><button type="button" class="btn" data-z="in" aria-label="ซูมเข้า">+</button><button type="button" class="btn" data-z="out" aria-label="ซูมออก">−</button><button type="button" class="btn" data-z="fit">ดูทั้งเส้นทาง</button></div>
+    ${LEGEND}
     <div class="small muted gmap-hint">ลากเพื่อเลื่อน · หมุนล้อเมาส์หรือถ่างนิ้วเพื่อซูม</div>
   </div>`;
 }
