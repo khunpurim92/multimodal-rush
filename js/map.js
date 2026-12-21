@@ -203,3 +203,95 @@ export function bindMap(dest) {
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
 }
 window.addEventListener('resize', () => { const svg = document.getElementById('gmap'); if (svg && state.vb) apply(svg); });
+
+// ---------- ฉากเล่นซ้ำตอนจบสัปดาห์ (จออาจารย์) ----------
+import { findRoute, weekStart } from './engine.js';
+
+function routePoints(route) {
+  if (route.path === 'air') {
+    const [a, c, b] = airArc(route.id.split('-')[0]).pts, out = [];
+    for (let i = 0; i <= 24; i++) { const t = i / 24; out.push([(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]]); }
+    return out;
+  }
+  const pts = [];
+  route.path.forEach((keys, j) => offsetLine(keys.map(pt), OFFSET[route.legs[j][0]] || 0).forEach(p => pts.push(p)));
+  return pts;
+}
+function along(pts, f) {
+  const seg = []; let total = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); total += d; }
+  let t = Math.max(0, Math.min(1, f)) * total;
+  for (let i = 0; i < seg.length; i++) { if (t <= seg[i]) { const k = t / (seg[i] || 1); return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; } t -= seg[i]; }
+  return pts[pts.length - 1];
+}
+
+// items: [{team, color, line}] line = ผลรายงานจาก engine (shipped)
+export function replayHTML() {
+  const countries = COUNTRIES.map(c => `<path d="${c.d}" fill="${c.name === 'Thailand' ? '#8CD15A' : '#B6E08F'}" stroke="#F2E3B8" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('');
+  return `<div class="replay"><svg class="map rmap" id="rmap" role="img" aria-label="ฉากเล่นซ้ำการขนส่งของทุกทีมในสัปดาห์นี้" viewBox="0 0 ${GEO.W} ${GEO.H}" preserveAspectRatio="xMidYMid meet">
+    <rect x="-2000" y="-2000" width="${GEO.W + 4000}" height="${GEO.H + 4000}" fill="#2F96E8"/>${countries}<g id="rroutes"></g><g id="rnodes"></g><g id="rdots"></g></svg>
+    <div class="rday" id="rday">วันที่ –</div></div>`;
+}
+
+export function runReplay(items, week, { duration = 14000, onDone } = {}) {
+  const svg = document.getElementById('rmap'); if (!svg) return () => {};
+  const ships = items.filter(it => it.line.shipped && it.line.route_id).map(it => ({ ...it, route: findRoute(it.line.route_id) })).filter(it => it.route);
+  const start = weekStart(week);
+  const end = Math.max(start + 6, ...ships.map(s => s.line.arrive));
+  // ขอบเขตภาพ
+  const xs = [], ys = [], used = new Set(['BKK']);
+  const drawn = new Set(); let routes = '';
+  ships.forEach(s => {
+    s.pts = routePoints(s.route); s.pts.forEach(([x, y]) => { xs.push(x); ys.push(y); });
+    used.add(s.route.id.split('-')[0]);
+    if (!drawn.has(s.route.id)) {
+      drawn.add(s.route.id);
+      if (s.route.path === 'air') routes += `<path d="${airArc(s.route.id.split('-')[0]).d}" fill="none" stroke="${MODES.air.color}" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity=".8"/>`;
+      else s.route.path.forEach((keys, j) => { const p = offsetLine(keys.map(pt), OFFSET[s.route.legs[j][0]] || 0); routes += `<g opacity=".7">${lineStyle(s.route.legs[j][0], 'M' + p.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L'), false, false)}</g>`; });
+    }
+  });
+  if (!xs.length) { const b = pt('BKK'); xs.push(b[0] - 150, b[0] + 150); ys.push(b[1] - 150, b[1] + 150); }
+  const r = svg.getBoundingClientRect(), ar = (r.width || 800) / (r.height || 600);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let w = (x1 - x0) * 1.15 + 60, h = (y1 - y0) * 1.15 + 60; if (w / h < ar) w = h * ar; else h = w / ar;
+  const vb = [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - h / 2, w, h];
+  svg.setAttribute('viewBox', vb.map(v => v.toFixed(1)).join(' '));
+  const s = w / (r.width || 800);
+  svg.querySelector('#rroutes').innerHTML = routes;
+  svg.querySelector('#rnodes').innerHTML = [...used].map(k => { const [x, y] = pt(k); return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)})"><circle r="6" fill="${k === 'BKK' ? '#F7B500' : '#fff'}" stroke="#1C1F2A" stroke-width="2.5"/><text x="9" y="-8" font-size="13" font-weight="600" fill="#1C1F2A" stroke="#fff" stroke-width="3.5" paint-order="stroke">${esc(NODES[k].name)}</text></g>`; }).join('');
+  // จุดของแต่ละทีม: แยกตำแหน่งเล็กน้อยไม่ให้ทับกัน
+  const teams = [...new Set(ships.map(x => x.team))];
+  const dots = svg.querySelector('#rdots');
+  dots.innerHTML = ships.map((x, i) => `<g class="rdot" data-i="${i}"><circle r="8" fill="${x.color}" stroke="#fff" stroke-width="2.5"/><g class="rmark"></g></g>`).join('');
+  const els = [...dots.querySelectorAll('.rdot')];
+  const dayEl = document.getElementById('rday');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let raf = 0, t0 = performance.now(), stopped = false;
+  const draw = (day) => {
+    dayEl.textContent = `วันที่ ${Math.min(end, Math.floor(day))} · ${day <= start + 6 ? 'สัปดาห์นี้' : 'เดินทางต่อหลังจบสัปดาห์'}`;
+    ships.forEach((x, i) => {
+      const L = x.line, ti = teams.indexOf(x.team);
+      const f = day <= L.depart ? 0 : (day - L.depart) / Math.max(0.5, L.arrive - L.depart);
+      const [px, py] = along(x.pts, f);
+      const ang = ti / Math.max(1, teams.length) * Math.PI * 2, rad = f >= 1 ? 12 * s : (f <= 0 ? 9 * s : 0);
+      const el = els[i];
+      el.setAttribute('transform', `translate(${(px + Math.cos(ang) * rad).toFixed(1)} ${(py + Math.sin(ang) * rad).toFixed(1)}) scale(${s.toFixed(3)})`);
+      el.setAttribute('opacity', f <= 0 ? 0.5 : 1);
+      const mk = el.querySelector('.rmark');
+      if (f >= 1 && !el.dataset.done) {
+        el.dataset.done = 1;
+        const bad = L.spoiled || L.lateDays > 0;
+        mk.innerHTML = bad ? `<circle r="13" fill="none" stroke="#E8432F" stroke-width="3"/><text y="-15" text-anchor="middle" font-size="12" font-weight="700" fill="#B42A17" stroke="#fff" stroke-width="3" paint-order="stroke">${L.spoiled ? 'เสีย' : 'ช้า ' + L.lateDays}</text>` : `<text y="-12" text-anchor="middle" font-size="14" font-weight="700" fill="#1F7A2C" stroke="#fff" stroke-width="3" paint-order="stroke">✓</text>`;
+        if (!reduce) el.querySelector('circle').animate([{ r: 14 }, { r: 8 }], { duration: 400 });
+      }
+    });
+  };
+  const loop = (now) => {
+    if (stopped) return;
+    const p = reduce ? 1 : Math.min(1, (now - t0) / duration);
+    draw(start + p * (end - start + 0.999));
+    if (p < 1) raf = requestAnimationFrame(loop); else { stopped = true; onDone && onDone(); }
+  };
+  raf = requestAnimationFrame(loop);
+  return () => { if (stopped) return; stopped = true; cancelAnimationFrame(raf); draw(end + 1); onDone && onDone(); };
+}

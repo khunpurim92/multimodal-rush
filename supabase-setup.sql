@@ -8,6 +8,7 @@ create table if not exists rooms (
   deadline timestamptz,
   paused_left int,
   rush_released boolean not null default false,
+  reveal jsonb,                              -- การ์ดพยากรณ์: ทีมที่ได้เปิดและผล
   created_at timestamptz not null default now()
 );
 
@@ -70,3 +71,6 @@ create policy "class_all" on results for all using (true) with check (true);
 -- ให้หน้าเว็บ (บทบาท anon) เข้าถึงตารางได้ โปรเจกต์ใหม่ของ Supabase ไม่ได้เปิดสิทธิ์นี้ให้เอง
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on rooms, teams, plans, submissions, results to anon, authenticated;
+
+-- ถ้าเคยรันไฟล์นี้ไปแล้ว ให้รันบรรทัดนี้เพิ่มบรรทัดเดียว
+alter table rooms add column if not exists reveal jsonb;

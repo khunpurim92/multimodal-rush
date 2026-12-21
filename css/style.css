@@ -170,3 +170,56 @@ dialog.teamdlg #teambody{display:flex;flex-direction:column;gap:12px}
   dialog.teamdlg::backdrop{display:none}
   .noprint{display:none!important}
 }
+
+/* ฉากเล่นซ้ำ */
+.replay{position:relative}
+.rmap{height:clamp(420px,calc(100vh - 260px),760px);background:#2F96E8}
+.rmap text{font-family:Kanit,sans-serif}
+.rday{position:absolute;left:12px;top:12px;background:#1C1F2A;color:#fff;border-radius:999px;padding:6px 14px;font:600 16px/1.2 Kanit,sans-serif}
+
+/* อันดับวิ่งแข่ง */
+.race{position:relative}
+.race-row{position:absolute;left:0;right:0;top:0;height:58px}
+.race .delta{min-width:96px;text-align:center}
+
+/* วงล้อสุ่มทีม */
+.wheel{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.wslot{display:flex;align-items:center;gap:10px;background:#fff;border:3px solid #DCE8F5;border-radius:14px;padding:14px;font:600 18px/1.2 Kanit,sans-serif;transition:transform .08s}
+.wslot .sw,.awards .sw,.pname .sw{display:inline-block;width:16px;height:16px;border-radius:4px;margin-right:6px;vertical-align:-2px}
+.wslot.on{border-color:#1C1F2A;transform:scale(1.04);background:#FFF5D6}
+.wslot.win{border-color:#E8432F;background:#FFE7A3;box-shadow:0 0 0 6px rgba(232,67,47,.2)}
+
+/* การ์ดพลิก */
+.fcard{perspective:1200px;width:100%;max-width:440px;margin:0 auto;height:230px}
+.fcard.big{max-width:560px;height:290px}
+.fc-in{position:relative;width:100%;height:100%;transition:transform .9s cubic-bezier(.3,1.4,.4,1);transform-style:preserve-3d}
+.fcard.flipped .fc-in{transform:rotateY(180deg)}
+.fc-face{position:absolute;inset:0;backface-visibility:hidden;border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:8px;justify-content:center;align-items:center;text-align:center;box-shadow:0 10px 0 rgba(30,60,110,.18)}
+.fc-face b{font:700 22px/1.25 Kanit,sans-serif}
+.fc-back{background:repeating-linear-gradient(135deg,#1C3F8F 0 18px,#24509F 18px 36px);color:#fff}
+.fc-back .small{color:#DCE8FF}
+.fc-q{font:700 64px/1 Kanit,sans-serif;color:#F7B500}
+.fc-front{transform:rotateY(180deg);background:#FFE7A3}
+.fc-front.hit{background:#FFD9D1}
+.fc-front.miss{background:#DDF4D8}
+.fc-res{font:700 34px/1.1 Kanit,sans-serif}
+.fc-res.bad{color:#B42A17}.fc-res.ok{color:#1F7A2C}
+@media (prefers-reduced-motion: reduce){.fc-in{transition:none}}
+
+/* พลุ */
+.confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:1000}
+.confetti i{position:absolute;top:-20px;width:10px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{top:110vh;transform:rotate(720deg) translateX(40px)}}
+
+/* โพเดียมและรางวัล */
+.podium{display:flex;justify-content:center;align-items:flex-end;gap:14px;padding-top:10px}
+.pod{display:flex;flex-direction:column;align-items:center;gap:6px;width:min(220px,30%);cursor:pointer}
+.pname{font:600 18px/1.2 Kanit,sans-serif;text-align:center}
+.pmoney{font:700 20px/1 Kanit,sans-serif}
+.pblock{width:100%;border-radius:14px 14px 0 0;display:flex;align-items:flex-start;justify-content:center;color:#fff;font:700 44px/1 Kanit,sans-serif;padding-top:12px;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.p1 .pblock{height:170px}.p2 .pblock{height:120px}.p3 .pblock{height:90px}
+.awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.award{display:flex;gap:12px;align-items:center;background:#fff;border-radius:16px;padding:14px;box-shadow:var(--sh)}
+.award.mine{outline:3px solid #F7B500}
+.aicon{font-size:34px;width:52px;height:52px;display:flex;align-items:center;justify-content:center;background:#FFF5D6;border-radius:14px;flex:none}
+.race .num,.race .nm span:last-child{white-space:nowrap}

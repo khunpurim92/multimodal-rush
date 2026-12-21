@@ -19,6 +19,7 @@ import * as E from './js/engine.js';
 import { logo, mockBanner, esc, $, baht, num, fmtClock, secondsLeft, routeLegsText, modeCards, rulesLine, cargoText, revText, eventCards, rulesHTML, standings } from './js/common.js';
 import { mapHTML, bindMap } from './js/map.js';
 import { resultTable, modeBar, kpiRow, summaryLine, SHIP_NOTE } from './js/report.js';
+import { flipCardHTML, confetti, awards, podiumHTML, awardsHTML } from './js/fx.js';
 
 const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 const teamId = new URLSearchParams(location.search).get('team') || localStorage.getItem('mmrush-team-' + code);
@@ -46,7 +47,10 @@ async function refresh(force = false) {
       render();
     } else {
       renderHeaderOnly();
-      if (room.phase !== 'planning') render();
+      if (room.phase !== 'planning') {
+        const sig = JSON.stringify([room, teams.map(t => t.id + t.name), results.length, room.phase === 'reveal' && FX['seen' + room.week] ? Date.now() - FX['seen' + room.week] > 3200 : 0]);
+        if (sig !== S.sig) { S.sig = sig; render(); }
+      }
     }
   } catch (e) { console.error(e); }
 }
@@ -95,7 +99,7 @@ function header() {
   const r = S.room;
   const left = secondsLeft(r);
   const timer = r.phase === 'planning' ? `<div class="chip timer ${left <= 60 ? 'low' : ''}" id="timer" aria-live="off">${fmtClock(left)}</div>` : '';
-  const phaseTxt = r.phase === 'lobby' ? 'รออาจารย์เริ่มเกม' : r.phase === 'ended' ? 'จบเกม' : `สัปดาห์ ${r.week} · ${r.phase === 'results' ? 'สรุปผล' : 'เริ่ม' + E.dayLabel(E.weekStart(r.week))}`;
+  const phaseTxt = r.phase === 'lobby' ? 'รออาจารย์เริ่มเกม' : r.phase === 'ended' ? 'จบเกม' : r.phase === 'reveal' ? `สัปดาห์ ${r.week} · เปิดการ์ด` : `สัปดาห์ ${r.week} · ${r.phase === 'results' ? 'สรุปผล' : 'เริ่ม' + E.dayLabel(E.weekStart(r.week))}`;
   return `<header class="top">
     <div class="grow">${logo('m')}</div>
     <div class="chip"><span class="dot" style="background:${S.team.color}"></span>${esc(S.team.name)}</div>
@@ -118,9 +122,47 @@ function render() {
   if (r.phase === 'lobby') body = lobbyView();
   else if (r.phase === 'planning') body = planningView();
   else if (r.phase === 'results') body = resultView(r.week);
+  else if (r.phase === 'reveal') body = revealView();
   else body = endView();
   $('#app').innerHTML = header() + body;
   if (r.phase === 'planning' && S.sel) { const o = ordersNow().find(x => x.id === S.sel); if (o) bindMap(o.dest); }
+  afterRender();
+}
+
+// ---------- เปิดการ์ดพยากรณ์ ----------
+const FX = {};
+function revealView() {
+  const r = S.room, rv = r.reveal || {};
+  const t = S.teams.find(x => x.id === rv.team_id);
+  const flipped = rv.hit === true || rv.hit === false;
+  const mine = rv.team_id === teamId;
+  if (!FX['seen' + r.week]) FX['seen' + r.week] = Date.now();
+  const ready = Date.now() - FX['seen' + r.week] > 3200;
+  let msg;
+  if (flipped) msg = `<p class="h" style="text-align:center;font-size:20px;margin:0">${rv.by === 'host' ? 'อาจารย์เปิดการ์ดแทน' : mine ? 'ทีมเราเปิดการ์ดแล้ว' : `${esc(t?.name || '')} เปิดการ์ดแล้ว`} · รอผลสัปดาห์นี้…</p>`;
+  else if (!ready) msg = '<p class="h" style="text-align:center;font-size:20px;margin:0">กำลังสุ่มทีมที่จะเปิดการ์ด… ดูที่จออาจารย์</p>';
+  else if (mine) msg = '<button class="btn red big" data-act="flipcard" style="font-size:26px;padding:18px">ทีมเราได้เปิดการ์ด! กดเปิดเลย</button>';
+  else msg = `<p class="h" style="text-align:center;font-size:20px;margin:0">รอ <span style="color:${t?.color || 'inherit'}">${esc(t?.name || '')}</span> เปิดการ์ด</p>`;
+  return `<section class="card pad" style="display:flex;flex-direction:column;gap:18px;max-width:720px;margin:0 auto;width:100%">
+    <h1 style="font-size:28px;text-align:center">การ์ดพยากรณ์สัปดาห์ ${r.week}</h1>
+    ${flipCardHTML(r.week, flipped ? rv.hit : null, true)}${msg}</section>`;
+}
+function afterRender() {
+  const r = S.room;
+  if (r.phase === 'reveal') {
+    const rv = r.reveal || {};
+    if ((rv.hit === true || rv.hit === false) && !FX['flip' + r.week]) {
+      FX['flip' + r.week] = true;
+      const c = document.querySelector('.fcard'); if (c) { c.classList.remove('flipped'); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('flipped'))); }
+    }
+    if (!FX['rt' + r.week]) { FX['rt' + r.week] = true; setTimeout(() => { if (S.room.phase === 'reveal') render(); }, 3400); }
+  }
+  if (r.phase === 'ended' && !FX.ended) {
+    FX.ended = true;
+    const st = standings(S.teams, S.results);
+    const rank = st.findIndex(t => t.id === teamId) + 1;
+    if (rank && rank <= 3 || awards(st).some(a => a.team.id === teamId)) confetti();
+  }
 }
 
 function lobbyView() {
@@ -246,7 +288,10 @@ function endView() {
   const me = st.find(t => t.id === teamId);
   const rank = st.indexOf(me) + 1;
   const weeks = me.weeks.map(w => `<tr><th scope="row">สัปดาห์ ${w.week}</th><td>${baht(w.week_cost)}</td><td>${baht(w.cumulative)}</td><td>${w.data.onTime} จาก ${w.data.orderCount}</td></tr>`).join('');
-  return `<section class="card pad" style="text-align:center"><div class="small muted">ผลรวมทั้งเกม</div><h1 style="font-size:40px">อันดับ ${rank} จาก ${st.length}</h1><div class="h" style="font-size:28px">${baht(me.cumulative)}</div></section>
+  const aw = awards(st).filter(a => a.team.id === teamId);
+  return `<section class="card pad" style="display:flex;flex-direction:column;gap:14px">${podiumHTML(st)}</section>
+    ${aw.length ? `<h2 style="font-size:20px">รางวัลที่ทีมเราได้</h2>${awardsHTML(aw, teamId)}` : ''}
+    <section class="card pad" style="text-align:center"><div class="small muted">ผลรวมทั้งเกม</div><h1 style="font-size:40px">อันดับ ${rank} จาก ${st.length}</h1><div class="h" style="font-size:28px">${baht(me.cumulative)}</div></section>
     <section class="card tbl"><table class="t" style="min-width:480px"><thead><tr><th scope="col" style="width:25%">สัปดาห์</th><th scope="col" style="width:25%">กำไร</th><th scope="col" style="width:25%">กำไรสะสม</th><th scope="col" style="width:25%">ถึงตรงเวลา</th></tr></thead><tbody>${weeks}</tbody></table></section>
     ${me.weeks.map(w => `<h2 style="font-size:18px">สัปดาห์ ${w.week}</h2>${resultTable(w.data)}`).join('')}
     <div class="noprint"><button class="btn dark" onclick="window.print()">พิมพ์หรือบันทึกเป็น PDF ไว้นำเสนอ</button></div>`;
@@ -265,6 +310,12 @@ document.addEventListener('click', async e => {
   }
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'rules') { $('#rulesdlg').showModal(); return; }
+  if (act === 'flipcard') {
+    e.target.closest('button').disabled = true;
+    const room = await db.getRoom(code); const rv = room.reveal;
+    if (room.phase === 'reveal' && rv && rv.team_id === teamId && rv.hit == null) await db.updateRoom(code, { reveal: { ...rv, hit: Math.random() < EVENTS[room.week].risk.prob, by: teamId } });
+    await refresh(true); return;
+  }
   if (act === 'closerules') { $('#rulesdlg').close(); return; }
   if (act === 'save') await saveOrder(S.sel);
   if (act === 'submit') {

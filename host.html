@@ -20,9 +20,11 @@ import * as E from './js/engine.js';
 import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML } from './js/common.js';
 import { HERO_WIDE } from './js/hero.js';
 import { resultTable, modeBar, kpiRow, estCheck, summaryLine, SHIP_NOTE } from './js/report.js';
+import { replayHTML, runReplay } from './js/map.js';
+import { raceHTML, runRace, wheelHTML, runWheel, flipCardHTML, confetti, awards, podiumHTML, awardsHTML, pickRevealTeam } from './js/fx.js';
 
 const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
-const S = { room: null, teams: [], results: [], subs: [], busy: false, err: '', view: null };
+const S = { room: null, teams: [], results: [], subs: [], busy: false, err: '', view: null, sig: '', fx: {}, computing: false };
 
 if (!code) createView(); else start();
 
@@ -73,7 +75,17 @@ async function refresh() {
     const ids = S.teams.map(t => t.id);
     S.results = await db.listResults(ids);
     S.subs = await db.listSubmissions(ids, S.room.week);
-    render();
+    const sig = JSON.stringify([S.room, S.teams.map(t => t.id + t.name), S.results.length, S.subs.map(x => x.team_id).sort(), S.err]);
+    if (sig !== S.sig) { S.sig = sig; render(); }
+    // ทีมเปิดการ์ดแล้ว: รอให้การ์ดพลิกให้ทุกคนเห็นก่อน แล้วค่อยประมวลผล
+    const rv = S.room.reveal;
+    if (S.room.phase === 'reveal' && rv && (rv.hit === true || rv.hit === false) && !S.computing) {
+      S.computing = true;
+      setTimeout(async () => {
+        try { S.busy = true; await endWeek(rv.hit); } catch (err) { S.err = 'ประมวลผลไม่สำเร็จ: ' + err.message; }
+        S.busy = false; S.computing = false; await refresh();
+      }, 3500);
+    }
   } catch (e) { console.error(e); }
 }
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.qr')) S.qrOpen = e.target.open; }, true);
@@ -151,12 +163,21 @@ function render() {
         </div>
         ${eventCards(r.week)}
       </section></div>`;
+  } else if (r.phase === 'reveal') {
+    body = revealView();
   } else if (r.phase === 'results') {
     const last = r.week >= RULES.weeks;
-    body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
-      <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:23px">ผลหลังจบสัปดาห์ ${r.week}</h2><span class="small muted">กดที่ทีมเพื่อดูรายละเอียด</span></div>${board(false)}</section>
+    body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 420px">
+      <section class="card pad" style="display:flex;flex-direction:column;gap:10px">
+        <div class="top"><h2 class="grow" style="font-size:23px">สัปดาห์ ${r.week}: ของของแต่ละทีมไปถึงไหน</h2>
+          <button class="btn" data-act="skip">ข้ามฉาก</button><button class="btn" data-act="replay">เล่นซ้ำ</button></div>
+        ${replayHTML()}
+        <div class="small muted">จุดสีคือสินค้าของแต่ละทีม ✓ คือถึงทันเวลา วงแดงคือถึงช้าหรือของเสีย</div>
+      </section>
       <section style="display:flex;flex-direction:column;gap:14px">
-        ${eventCards(r.week, EVENTS[r.week]?.risk ? !!(S.results.find(x => x.week === r.week)?.data?.riskHit) : undefined)}
+        <div class="card pad lb"><div class="top"><h2 class="grow" style="font-size:21px">กำไรสะสม</h2><span class="small muted">กดที่ทีมเพื่อดูรายละเอียด</span></div><div id="race">${raceHTML(raceRows())}</div></div>
+        ${EVENTS[r.week]?.risk ? flipCardHTML(r.week, !!(S.results.find(x => x.week === r.week)?.data?.riskHit)) : ''}
+        ${EVENTS[r.week]?.known ? eventCards(r.week).split('<div class="event" style="background:#FFE7A3">')[0] : ''}
         <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><p style="margin:0">ให้แต่ละทีมดูผลบนเครื่องตัวเอง แล้วกดไปต่อเมื่อพร้อม</p>
         ${last ? '<button class="btn red big" data-act="finish">จบเกมและเปิดช่วงสรุป</button>' : `<button class="btn red big" data-act="next">เริ่มสัปดาห์ ${r.week + 1}</button>`}</div>
       </section></div>`;
@@ -164,6 +185,58 @@ function render() {
     body = debrief();
   }
   $('#app').innerHTML = header() + body;
+  afterRender();
+}
+
+// ---------- ลูกเล่นหลังวาดหน้า ----------
+function raceRows() {
+  const st = standings(S.teams, S.results), w = S.room.week;
+  return st.map(t => ({ id: t.id, name: t.name, color: t.color, now: t.cumulative, prev: Number(t.weeks.filter(x => x.week < w).sort((a, b) => a.week - b.week).pop()?.cumulative || 0) }));
+}
+function replayItems() {
+  const w = S.room.week, out = [];
+  for (const res of S.results.filter(x => x.week === w)) {
+    const t = S.teams.find(x => x.id === res.team_id); if (!t) continue;
+    for (const l of res.data.lines) if (l.shipped) out.push({ team: t.id, color: t.color, line: l });
+  }
+  return out;
+}
+function afterRender() {
+  const r = S.room, key = r.phase + r.week;
+  if (r.phase === 'results') {
+    const rows = raceRows();
+    if (S.fx[key]) { runRace($('#race'), rows, 0); S.fx.stop = runReplay(replayItems(), r.week, { duration: 1 }); return; }
+    S.fx[key] = true;
+    S.fx.stop = runReplay(replayItems(), r.week, { onDone: () => runRace($('#race'), rows) });
+  }
+  if (r.phase === 'reveal') {
+    const rv = r.reveal || {};
+    const flipped = rv.hit === true || rv.hit === false;
+    if (!S.fx['wheel' + r.week]) { S.fx['wheel' + r.week] = true; S.fx.revealAt = Date.now(); runWheel($('#wheel'), rv.team_id); }
+    else { const el = document.querySelector(`#wheel [data-id="${rv.team_id}"]`); el && el.classList.add('win'); }
+    if (flipped && !S.fx['flip' + r.week]) {
+      S.fx['flip' + r.week] = true;
+      const c = document.querySelector('.fcard'); if (c) { c.classList.remove('flipped'); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('flipped'))); }
+    }
+    if (!flipped && !S.fx.hostTimer) S.fx.hostTimer = setTimeout(() => { S.fx.hostTimer = null; const b = $('[data-act=hostflip]'); if (b) { b.disabled = false; b.textContent = 'อาจารย์เปิดการ์ดแทน'; } }, Math.max(0, 23000 - (Date.now() - (S.fx.revealAt || Date.now()))));
+  }
+  if (r.phase === 'ended' && !S.fx.ended) { S.fx.ended = true; confetti(); }
+}
+function revealView() {
+  const r = S.room, rv = r.reveal || {};
+  const t = S.teams.find(x => x.id === rv.team_id);
+  const flipped = rv.hit === true || rv.hit === false;
+  const waited = Date.now() - (S.fx.revealAt || Date.now()) > 23000;
+  return `<div class="board" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+    <section class="card pad" style="display:flex;flex-direction:column;gap:14px">
+      <h2 style="font-size:24px">สุ่มทีมที่จะเปิดการ์ดพยากรณ์</h2>${wheelHTML(S.teams)}
+      <p style="margin:0;font-weight:600">${t ? `${esc(t.name)} กดปุ่ม "เปิดการ์ด" บนเครื่องของทีม` : ''}</p>
+    </section>
+    <section class="card pad" style="display:flex;flex-direction:column;gap:14px;justify-content:center">
+      ${flipCardHTML(r.week, flipped ? rv.hit : null, true)}
+      ${flipped ? `<p class="h" style="text-align:center;font-size:18px;margin:0">${rv.by === 'host' ? 'อาจารย์เปิดการ์ดแทน' : `${esc(t?.name || '')} เปิดการ์ดแล้ว`} · กำลังประมวลผล…</p>`
+        : `<button class="btn" data-act="hostflip" ${waited ? '' : 'disabled'}>${waited ? 'อาจารย์เปิดการ์ดแทน' : 'ถ้าทีมไม่กดภายใน 20 วินาที อาจารย์เปิดแทนได้'}</button>`}
+    </section></div>`;
 }
 
 // ---------- ช่วงสรุป ----------
@@ -198,7 +271,9 @@ function debrief() {
       <div class="small muted">ส่งถึงทันเวลา ${ot} เที่ยว · ค้างเมื่อจบเกม ${bl} ตัน</div></div></div>`;
   };
   const rows = diffs.map(x => `<tr><th scope="row">${x.o.id} ${esc(DESTS[x.o.dest])} ${x.o.tons} ต.</th><td>${esc(x.b.parts.join(' · '))}<div class="small muted">กำไร ${baht(x.b.profit)}</div></td><td>${esc(x.w.parts.join(' · '))}<div class="small muted">กำไร ${baht(x.w.profit)}</div></td><td class="h" style="font-size:18px">${baht(Math.abs(x.d))}</td></tr>`).join('');
-  return `<h1 style="font-size:30px">ทีมไหนคิดต่างกันตรงไหน</h1>
+  return `<section class="card pad" style="display:flex;flex-direction:column;gap:16px"><h1 style="font-size:30px;text-align:center">จบเกม · อันดับสุดท้าย</h1>${podiumHTML(st)}</section>
+    <h2 style="font-size:22px">รางวัลพิเศษ</h2>${awardsHTML(awards(st))}
+    <h1 style="font-size:28px">ทีมไหนคิดต่างกันตรงไหน</h1>
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${card(best, 1)}${st.length > 1 ? card(worst, st.length) : ''}</div>
     ${st.length > 1 ? `<h2 style="font-size:20px">งานที่สองทีมต่างกันมากที่สุด</h2>
     <section class="card tbl"><table class="t"><thead><tr><th scope="col" style="width:20%">งาน</th><th scope="col" style="width:32%">${esc(best.name)}</th><th scope="col" style="width:32%">${esc(worst.name)}</th><th scope="col" style="width:16%">ส่วนต่าง</th></tr></thead><tbody>${rows}</tbody></table></section>` : ''}
@@ -304,8 +379,23 @@ document.addEventListener('click', async e => {
     if (act === 'end') {
       const missing = S.teams.length - S.subs.length;
       if (missing > 0 && !confirm(`ยังมี ${missing} ทีมที่ยังไม่ส่งแผน งานที่ยังไม่ได้บันทึกจะถูกเลื่อนไปสัปดาห์หน้า จบสัปดาห์เลยไหม`)) { S.busy = false; return; }
-      await endWeek();
+      if (EVENTS[r.week]?.risk && S.teams.length) {
+        const used = (r.reveal && r.reveal.used) || [];
+        const pick = pickRevealTeam(S.teams, used);
+        try {
+          await db.updateRoom(code, { phase: 'reveal', deadline: null, paused_left: null, reveal: { week: r.week, team_id: pick.id, used: [...used, pick.id], hit: null } });
+        } catch (err) {
+          // ยังไม่ได้เพิ่มคอลัมน์ reveal: ประมวลผลแบบเดิม
+          await endWeek();
+          S.err = 'ข้ามการเปิดการ์ดเพราะฐานข้อมูลยังไม่มีคอลัมน์ reveal (รัน SQL ที่ส่งให้ใน Supabase แล้วจะใช้ได้)';
+        }
+      } else await endWeek();
     }
+    if (act === 'hostflip') {
+      const rv = r.reveal; if (rv && rv.hit == null) await db.updateRoom(code, { reveal: { ...rv, hit: Math.random() < EVENTS[r.week].risk.prob, by: 'host' } });
+    }
+    if (act === 'skip') { S.fx.stop && S.fx.stop(); S.busy = false; return; }
+    if (act === 'replay') { S.fx[r.phase + r.week] = false; render(); S.busy = false; return; }
     if (act === 'next') await db.updateRoom(code, { phase: 'planning', week: r.week + 1, deadline: inMin(mins(r.week + 1)), paused_left: null, rush_released: false });
     if (act === 'finish') await db.updateRoom(code, { phase: 'ended', deadline: null });
     if (act === 'csv') downloadCSV();
@@ -314,14 +404,14 @@ document.addEventListener('click', async e => {
   await refresh();
 });
 
-async function endWeek() {
+async function endWeek(forcedHit) {
   const r = S.room, week = r.week;
   const ids = S.teams.map(t => t.id);
   const plans = await db.getPlans(ids, week);
   const all = await db.listResults(ids);
   const rows = [];
   const risk = EVENTS[week]?.risk;
-  const riskHit = risk ? Math.random() < risk.prob : false;
+  const riskHit = risk ? (forcedHit === true || forcedHit === false ? forcedHit : Math.random() < risk.prob) : false;
   for (const t of S.teams) {
     const prev = all.find(x => x.team_id === t.id && x.week === week - 1);
     const orders = E.teamOrdersForWeek(week, r.rush_released, prev ? prev.data : null);
