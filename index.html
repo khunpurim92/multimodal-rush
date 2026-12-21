@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ขนส่งข้ามแดน · เข้าเกม</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<main class="join">
+  <div id="hero" class="card" style="overflow:hidden"></div>
+  <h1 style="text-align:center" id="logo"></h1>
+  <div id="mock"></div>
+  <form id="f" class="card pad" style="display:flex;flex-direction:column;gap:14px">
+    <label class="f">รหัสห้องจากอาจารย์
+      <input class="in codebox" id="code" maxlength="5" autocomplete="off" required>
+    </label>
+    <label class="f">ชื่อทีม
+      <input class="in" id="name" maxlength="24" required placeholder="เช่น ทีมนกกระเรียน">
+    </label>
+    <div class="f" style="font-size:13px;font-weight:600">สีประจำทีม
+      <div class="colors" id="colors" role="radiogroup" aria-label="สีประจำทีม"></div>
+    </div>
+    <div class="err" id="err" role="alert"></div>
+    <button class="btn red big wide" type="submit" id="go">เข้าเกม</button>
+  </form>
+  <p class="small muted" style="text-align:center">สำหรับอาจารย์: <a href="host.html">สร้างห้องเกม</a></p>
+</main>
+<script type="module">
+import { db } from './js/db.js';
+import { logo, mockBanner, TEAM_COLORS, $ } from './js/common.js';
+import { HERO } from './js/hero.js';
+
+$('#hero').innerHTML = HERO;
+$('#logo').innerHTML = logo('l');
+$('#mock').innerHTML = mockBanner();
+const params = new URLSearchParams(location.search);
+if (params.get('room')) $('#code').value = params.get('room').toUpperCase();
+
+let color = TEAM_COLORS[0].color;
+function drawColors() {
+  $('#colors').innerHTML = TEAM_COLORS.map(c =>
+    `<button type="button" role="radio" aria-checked="${c.color === color}" aria-label="สี${c.label}" class="${c.color === color ? 'sel' : ''}" style="background:${c.color}" data-c="${c.color}"></button>`).join('');
+}
+drawColors();
+$('#colors').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { color = b.dataset.c; drawColors(); } });
+
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('#err').textContent = '';
+  const code = $('#code').value.trim().toUpperCase();
+  const name = $('#name').value.trim();
+  if (!code || !name) return;
+  $('#go').disabled = true;
+  try {
+    const room = await db.getRoom(code);
+    if (!room) throw new Error('ไม่พบห้องนี้ ตรวจรหัสห้องอีกครั้ง');
+    if (room.phase === 'ended') throw new Error('เกมในห้องนี้จบแล้ว');
+    // ชื่อทีมเดิม = กลับเข้าทีมเดิม (เช่น เปลี่ยนเครื่อง)
+    const teams = await db.listTeams(code);
+    let team = teams.find(t => t.name === name);
+    if (!team) {
+      if (teams.length >= 8) throw new Error('ห้องนี้มีครบ 8 ทีมแล้ว');
+      team = await db.addTeam(code, name, color);
+    }
+    localStorage.setItem('mmrush-team-' + code, team.id);
+    location.href = 'play.html?room=' + encodeURIComponent(code) + '&team=' + encodeURIComponent(team.id);
+  } catch (err) {
+    $('#err').textContent = err.message;
+    $('#go').disabled = false;
+  }
+});
+</script>
+</body>
+</html>

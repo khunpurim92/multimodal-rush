@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ขนส่งข้ามแดน · จอผู้สอน</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<div class="wrap" id="app"><p>กำลังโหลด…</p></div>
+<script type="module">
+import { db, hashPin } from './js/db.js';
+import { ORDERS, EVENTS, DESTS, RULES } from './js/data.js';
+import * as E from './js/engine.js';
+import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings } from './js/common.js';
+import { HERO_WIDE } from './js/hero.js';
+
+const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+const S = { room: null, teams: [], results: [], subs: [], busy: false, err: '' };
+
+if (!code) createView(); else start();
+
+function createView() {
+  $('#app').innerHTML = `<div style="text-align:center">${logo('l')}</div>${mockBanner()}
+  <form id="cf" class="card pad" style="max-width:460px;margin:0 auto;display:flex;flex-direction:column;gap:12px;width:100%">
+    <h2 style="font-size:20px">สร้างห้องเกมใหม่</h2>
+    <label class="f">ตั้งรหัสผู้สอน (อย่างน้อย 4 ตัว ใช้เปิดหน้านี้ในเครื่องอื่น)<input class="in" id="pin" type="password" minlength="4" required autocomplete="new-password"></label>
+    <div class="err" id="err" role="alert"></div>
+    <button class="btn red big" type="submit">สร้างห้อง</button>
+    <p class="small muted" style="margin:0">มีห้องอยู่แล้ว? เปิดลิงก์ host.html?room=รหัสห้อง</p>
+  </form>`;
+  $('#cf').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      const pin = $('#pin').value;
+      const c = await db.createRoom(pin);
+      localStorage.setItem('mmrush-host-' + c, await hashPin(pin));
+      location.href = 'host.html?room=' + c;
+    } catch (err) { $('#err').textContent = err.message; }
+  });
+}
+
+async function start() {
+  const room = await db.getRoom(code);
+  if (!room) { $('#app').innerHTML = '<p class="err">ไม่พบห้องนี้</p><p><a href="host.html">สร้างห้องใหม่</a></p>'; return; }
+  if (localStorage.getItem('mmrush-host-' + code) !== room.pin_hash) return pinView(room);
+  await refresh(); setInterval(refresh, 2500); setInterval(tick, 1000);
+}
+
+function pinView(room) {
+  $('#app').innerHTML = `<form id="pf" class="card pad" style="max-width:420px;margin:40px auto;display:flex;flex-direction:column;gap:12px;width:100%">
+    <h2>ห้อง ${esc(code)}</h2><label class="f">รหัสผู้สอน<input class="in" id="pin" type="password" required autocomplete="current-password"></label>
+    <div class="err" id="err" role="alert"></div><button class="btn red" type="submit">เข้าจอผู้สอน</button></form>`;
+  $('#pf').addEventListener('submit', async e => {
+    e.preventDefault();
+    const h = await hashPin($('#pin').value);
+    if (h !== room.pin_hash) { $('#err').textContent = 'รหัสไม่ถูกต้อง'; return; }
+    localStorage.setItem('mmrush-host-' + code, h); start();
+  });
+}
+
+async function refresh() {
+  if (S.busy) return;
+  try {
+    S.room = await db.getRoom(code);
+    S.teams = await db.listTeams(code);
+    const ids = S.teams.map(t => t.id);
+    S.results = await db.listResults(ids);
+    S.subs = await db.listSubmissions(ids, S.room.week);
+    render();
+  } catch (e) { console.error(e); }
+}
+function tick() {
+  const t = $('#timer'); if (!t || !S.room) return;
+  const left = secondsLeft(S.room); t.textContent = fmtClock(left); t.classList.toggle('low', left <= 60);
+}
+
+function header() {
+  const r = S.room;
+  const weeks = Array.from({ length: RULES.weeks }, (_, i) => {
+    const w = i + 1;
+    const cls = r.phase === 'ended' || w < r.week || (w === r.week && r.phase === 'results') ? 'done' : w === r.week && r.phase === 'planning' ? 'now' : '';
+    return `<span class="${cls}">${w === 1 ? 'สัปดาห์ 1' : w}</span>`;
+  }).join('');
+  const timer = r.phase === 'planning' ? `<div class="chip timer" id="timer" style="font-size:44px;padding:6px 22px">${fmtClock(secondsLeft(r))}</div>` : '';
+  return `<header class="top"><div class="grow" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px">${logo('m')}<span class="small" style="font-weight:600">ห้อง ${esc(code)} · ${S.teams.length} ทีม</span></div>
+    <div class="weeks">${weeks}</div>${timer}</header>${mockBanner()}${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}`;
+}
+
+function board(showSubs) {
+  const st = standings(S.teams, S.results);
+  const max = Math.max(1, ...st.map(t => t.cumulative));
+  const subIds = new Set(S.subs.map(s => s.team_id));
+  if (!st.length) return '<p class="muted">ยังไม่มีทีมเข้าห้อง</p>';
+  return st.map((t, i) => {
+    const wk = t.weeks.find(w => w.week === S.room.week);
+    const status = showSubs ? (subIds.has(t.id) ? '<span class="tag ok">ส่งแผนแล้ว</span>' : '<span class="tag idle">กำลังวางแผน</span>') : wk ? `<span class="tag idle">สัปดาห์นี้ ${baht(wk.week_cost)}</span>` : '';
+    return `<div class="lbrow"><span class="rk">${i + 1}</span><span class="sw" style="background:${t.color}"></span>
+      <div class="mid"><div class="nm"><span>${esc(t.name)}</span><span>${baht(t.cumulative)}</span></div><div class="bar"><i style="width:${Math.round(t.cumulative / max * 100)}%;background:${t.color}"></i></div></div>${status}</div>`;
+  }).join('');
+}
+
+function render() {
+  const r = S.room;
+  let body = '';
+  if (r.phase === 'lobby') {
+    const url = location.origin + location.pathname.replace(/host\.html$/, '') + 'index.html?room=' + code;
+    body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
+      <section class="card pad" style="display:flex;flex-direction:column;gap:14px;align-items:flex-start">
+        <div class="small muted">ให้นักศึกษาเปิด</div><div class="h" style="font-size:22px;word-break:break-all">${esc(url)}</div>
+        <div class="small muted">แล้วใส่รหัสห้อง</div><div class="code">${esc(code)}</div>
+        <div class="weeks" style="flex-wrap:wrap">${S.teams.map(t => `<span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${t.color};margin-right:6px"></span>${esc(t.name)}</span>`).join('') || '<span>รอทีมแรก…</span>'}</div>
+      </section>
+      <section style="display:flex;flex-direction:column;gap:14px"><div class="card" style="overflow:hidden">${HERO_WIDE}</div>
+        <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>เริ่มเกม สัปดาห์ 1</button></section></div>`;
+  } else if (r.phase === 'planning') {
+    const ev = EVENTS[r.week];
+    const rush = ORDERS.find(o => o.week === r.week && o.rush);
+    const subN = S.subs.length;
+    body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
+      <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:23px">ต้นทุนสะสม (ยิ่งน้อยยิ่งดี)</h2><span style="font-weight:600">ส่งแผนแล้ว ${subN} จาก ${S.teams.length} ทีม</span></div>${board(true)}</section>
+      <section style="display:flex;flex-direction:column;gap:14px">
+        <div class="card" style="overflow:hidden">${HERO_WIDE}</div>
+        <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:19px">ควบคุมเกม</h2>
+          <button class="btn dark" data-act="end">จบสัปดาห์ ${r.week} และประมวลผล</button>
+          ${rush ? `<button class="btn" data-act="rush" ${r.rush_released ? 'disabled' : ''}>${r.rush_released ? 'ปล่อยงานด่วนแล้ว' : `ปล่อยงานด่วนวันพุธ (${rush.id} ${DESTS[rush.dest]} ${rush.tons} ตัน)`}</button>` : ''}
+          <div class="grid2"><button class="btn" data-act="plus">เพิ่ม 1 นาที</button><button class="btn" data-act="pause">${r.paused_left != null ? 'เดินเวลาต่อ' : 'หยุดเวลา'}</button></div>
+        </div>
+        ${ev ? `<div class="event"><b class="h" style="font-size:17px">เหตุการณ์สัปดาห์นี้: ${esc(ev.title)}</b><div class="small">${esc(ev.text)}</div></div>` : ''}
+      </section></div>`;
+  } else if (r.phase === 'results') {
+    const last = r.week >= RULES.weeks;
+    body = `<div class="board" style="grid-template-columns:minmax(0,1fr) 380px">
+      <section class="card pad lb"><h2 style="font-size:23px">ผลหลังจบสัปดาห์ ${r.week}</h2>${board(false)}</section>
+      <section style="display:flex;flex-direction:column;gap:14px">
+        <div class="card pad" style="display:flex;flex-direction:column;gap:10px"><p style="margin:0">ให้แต่ละทีมดูผลบนเครื่องตัวเอง แล้วกดไปต่อเมื่อพร้อม</p>
+        ${last ? '<button class="btn red big" data-act="finish">จบเกมและเปิดช่วงสรุป</button>' : `<button class="btn red big" data-act="next">เริ่มสัปดาห์ ${r.week + 1}</button>`}</div>
+      </section></div>`;
+  } else {
+    body = debrief();
+  }
+  $('#app').innerHTML = header() + body;
+}
+
+// ---------- ช่วงสรุป ----------
+function perOrder(team) {
+  const map = {};
+  for (const w of team.weeks) for (const l of w.data.lines) {
+    const m = map[l.order_id] ||= { cost: 0, parts: [], defer: 0, final: 0 };
+    m.cost += l.cost;
+    if (l.deferred) { if (l.finalPenalty) m.final += l.tons; else m.defer++; continue; }
+    const full = l.tons === ORDERS.find(o => o.id === l.order_id)?.tons;
+    m.parts.push(l.shipped ? `${l.route_name}${full ? '' : ' ' + l.tons + ' ตัน'}${l.spoiled ? ' ของเสีย' : l.lateDays ? ' ช้า ' + l.lateDays + ' วัน' : ' ทันเวลา'}` : l.note);
+  }
+  for (const m of Object.values(map)) {
+    if (m.defer) m.parts.push(`เลื่อนไปสัปดาห์หน้า ${m.defer} ครั้ง`);
+    if (m.final) m.parts.push(`ค้างเมื่อจบเกม ${m.final} ตัน`);
+  }
+  return map;
+}
+function debrief() {
+  const st = standings(S.teams, S.results);
+  if (st.length < 1) return '<p>ไม่มีผล</p>';
+  const best = st[0], worst = st[st.length - 1];
+  const pb = perOrder(best), pw = perOrder(worst);
+  const diffs = ORDERS.map(o => ({ o, b: pb[o.id], w: pw[o.id] })).filter(x => x.b && x.w)
+    .map(x => ({ ...x, d: x.w.cost - x.b.cost })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 4);
+  const card = (t, i) => {
+    const ot = t.weeks.reduce((s, w) => s + w.data.lines.filter(l => l.shipped && !l.lateDays && !l.spoiled).length, 0);
+    const bl = t.weeks.length ? t.weeks[t.weeks.length - 1].data.lines.filter(l => l.finalPenalty).reduce((s, l) => s + l.tons, 0) : 0;
+    return `<div class="card pad" style="outline:3px solid ${t.color};display:flex;gap:14px;align-items:center">
+      <span style="width:56px;height:56px;border-radius:14px;background:${t.color};flex:none"></span>
+      <div><div class="small" style="font-weight:600">อันดับ ${i} · ${esc(t.name)}</div><div class="h" style="font-size:30px">${baht(t.cumulative)}</div>
+      <div class="small muted">ส่งถึงทันเวลา ${ot} เที่ยว · ค้างเมื่อจบเกม ${bl} ตัน</div></div></div>`;
+  };
+  const rows = diffs.map(x => `<tr><th scope="row">${x.o.id} ${esc(DESTS[x.o.dest])} ${x.o.tons} ต.</th><td>${esc(x.b.parts.join(' · '))}<div class="small muted">${baht(x.b.cost)}</div></td><td>${esc(x.w.parts.join(' · '))}<div class="small muted">${baht(x.w.cost)}</div></td><td class="h" style="font-size:18px">${baht(Math.abs(x.d))}</td></tr>`).join('');
+  return `<h1 style="font-size:30px">ทีมไหนคิดต่างกันตรงไหน</h1>
+    <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${card(best, 1)}${st.length > 1 ? card(worst, st.length) : ''}</div>
+    ${st.length > 1 ? `<h2 style="font-size:20px">งานที่สองทีมต่างกันมากที่สุด</h2>
+    <section class="card tbl"><table class="t"><thead><tr><th scope="col" style="width:20%">งาน</th><th scope="col" style="width:32%">${esc(best.name)}</th><th scope="col" style="width:32%">${esc(worst.name)}</th><th scope="col" style="width:16%">ส่วนต่าง</th></tr></thead><tbody>${rows}</tbody></table></section>` : ''}
+    <div class="event"><b class="h" style="font-size:17px">ประเด็นให้ทีมเล่าตอนนำเสนอ</b>
+      <div>ทีมที่ต้นทุนต่ำสุดยอมส่งช้าหรือเลื่อนงานตรงไหน และคุ้มเพราะอะไร</div>
+      <div>เมื่อเรือเต็ม แต่ละทีมเลือกว่างานไหนได้ขึ้นเรือก่อนอย่างไร</div></div>
+    <section class="card pad lb"><h2 style="font-size:20px">อันดับสุดท้าย</h2>${board(false)}</section>
+    <div><button class="btn dark" data-act="csv">ดาวน์โหลดผลทั้งห้อง (CSV)</button></div>`;
+}
+
+// ---------- คำสั่ง ----------
+const mins = (w) => RULES.roundMinutes[w - 1] || 8;
+const inMin = (m) => new Date(Date.now() + m * 60000).toISOString();
+
+document.addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act; if (!act || S.busy) return;
+  const r = S.room;
+  S.busy = true; S.err = '';
+  try {
+    if (act === 'start') await db.updateRoom(code, { phase: 'planning', week: 1, deadline: inMin(mins(1)), paused_left: null, rush_released: false });
+    if (act === 'rush') await db.updateRoom(code, { rush_released: true });
+    if (act === 'plus') await db.updateRoom(code, r.paused_left != null ? { paused_left: r.paused_left + 60 } : { deadline: new Date(new Date(r.deadline).getTime() + 60000).toISOString() });
+    if (act === 'pause') await db.updateRoom(code, r.paused_left != null ? { deadline: new Date(Date.now() + r.paused_left * 1000).toISOString(), paused_left: null } : { paused_left: Math.max(0, Math.floor(secondsLeft(r))), deadline: null });
+    if (act === 'end') {
+      const missing = S.teams.length - S.subs.length;
+      if (missing > 0 && !confirm(`ยังมี ${missing} ทีมที่ยังไม่ส่งแผน งานที่ยังไม่ได้บันทึกจะถูกเลื่อนไปสัปดาห์หน้า จบสัปดาห์เลยไหม`)) { S.busy = false; return; }
+      await endWeek();
+    }
+    if (act === 'next') await db.updateRoom(code, { phase: 'planning', week: r.week + 1, deadline: inMin(mins(r.week + 1)), paused_left: null, rush_released: false });
+    if (act === 'finish') await db.updateRoom(code, { phase: 'ended', deadline: null });
+    if (act === 'csv') downloadCSV();
+  } catch (err) { S.err = 'ทำไม่สำเร็จ: ' + err.message; }
+  S.busy = false;
+  await refresh();
+});
+
+async function endWeek() {
+  const r = S.room, week = r.week;
+  const ids = S.teams.map(t => t.id);
+  const plans = await db.getPlans(ids, week);
+  const all = await db.listResults(ids);
+  const rows = [];
+  for (const t of S.teams) {
+    const prev = all.find(x => x.team_id === t.id && x.week === week - 1);
+    const orders = E.teamOrdersForWeek(week, r.rush_released, prev ? prev.data : null);
+    const res = E.computeWeek({ week, orders, plans: plans.filter(p => p.team_id === t.id), isLastWeek: week >= RULES.weeks });
+    rows.push({ team_id: t.id, week, data: res, week_cost: res.total, cumulative: (prev ? Number(prev.cumulative) : 0) + res.total });
+  }
+  await db.saveResults(rows);
+  await db.updateRoom(code, { phase: 'results', deadline: null, paused_left: null });
+}
+
+function downloadCSV() {
+  const lines = [['ทีม', 'สัปดาห์', 'งาน', 'ปลายทาง', 'เส้นทาง', 'ตัน', 'ออกวันที่', 'ถึงวันที่', 'กำหนด', 'ช้า(วัน)', 'ต้นทุน', 'ทีมคำนวณได้']];
+  for (const t of S.teams) for (const w of S.results.filter(x => x.team_id === t.id).sort((a, b) => a.week - b.week))
+    for (const l of w.data.lines) lines.push([t.name, w.week, l.order_id, DESTS[l.dest], l.route_name, l.tons, l.depart ?? '', l.arrive ?? '', l.due ?? '', l.lateDays ?? '', Math.round(l.cost), l.est_cost ?? '']);
+  const csv = '\ufeff' + lines.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `multimodal-${code}.csv`; a.click();
+}
+</script>
+</body>
+</html>
