@@ -122,71 +122,6 @@ export function eventCards(week, cardIds = [], events = null) {
 export const cargoText = (o) => o.cargo === 'perishable' ? `ของสด เดินทางไม่เกิน ${o.maxDays} วัน` : CARGO[o.cargo];
 export const revText = (o) => `ค่าจ้าง ${baht(o.revPerTon)}/ตัน (รวม ${baht(o.revPerTon * o.tons)})`;
 
-// ---------- แผนที่ ----------
-const C30 = Math.cos(Math.PI / 6);
-function isoBox(x, y, w, d, h, col, s) {
-  const P = (i, j, k) => [x + (i - j) * C30 * s, y + (i + j) * 0.5 * s - k * s];
-  const poly = (pts, f) => `<polygon points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="${f}"/>`;
-  const shade = (hex, f) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
-  return poly([P(0, 0, h), P(w, 0, h), P(w, d, h), P(0, d, h)], shade(col, 1.12))
-    + poly([P(0, d, 0), P(w, d, 0), P(w, d, h), P(0, d, h)], col)
-    + poly([P(w, 0, 0), P(w, d, 0), P(w, d, h), P(w, 0, h)], shade(col, 0.78));
-}
-const LAND = 'M0 0H600V40C580 70 560 95 535 115C510 135 470 150 430 160C390 170 350 165 330 160L312 152C322 176 345 230 342 285C338 310 312 330 275 352C260 345 250 335 225 322C210 318 195 316 182 312C188 350 176 395 180 440C184 470 192 485 212 530L220 548C210 556 200 556 196 552C176 525 150 488 122 458C112 440 112 420 116 400C124 378 132 340 130 330C126 315 118 305 100 296C80 290 55 300 25 325L0 330Z';
-const TREES = [[60,120],[100,240],[190,150],[320,60],[420,90],[470,60],[90,60],[250,140],[150,250],[240,290],[300,220],[130,400],[60,280],[380,140],[30,200],[290,300]];
-
-function routePathD(route, dest) {
-  if (route.path === 'arc') {
-    const a = NODES.BKK, b = NODES[dest];
-    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-    const k = Math.min(140, len * 0.45);
-    const cx = mx + (dy / len) * k * (dx > 0 ? 1 : -1), cy = my - Math.abs(dx / len) * k - 20;
-    return { d: `M${a.x} ${a.y}Q${cx.toFixed(0)} ${cy.toFixed(0)} ${b.x} ${b.y}`, mid: [(a.x + 2 * cx + b.x) / 4, (a.y + 2 * cy + b.y) / 4] };
-  }
-  const pts = route.path;
-  const mid = pts[Math.floor((pts.length - 1) / 2)];
-  const mid2 = pts[Math.ceil((pts.length - 1) / 2)];
-  return { d: 'M' + pts.map(p => p.join(' ')).join('L'), mid: [(mid[0] + mid2[0]) / 2, (mid[1] + mid2[1]) / 2] };
-}
-
-export function mapSVG(dest, selectedId) {
-  const routes = ROUTES[dest] || [];
-  const stops = new Map();
-  let paths = '', pills = '';
-  const order = [...routes].sort((a, b) => (a.id === selectedId) - (b.id === selectedId));
-  for (const r of order) {
-    const main = r.legs[0][0];
-    const m = MODES[main];
-    const { d, mid } = routePathD(r, dest);
-    const sel = r.id === selectedId;
-    const dash = main === 'air' ? ' stroke-dasharray="1 12"' : '';
-    paths += `<path d="${d}" fill="none" stroke="${m.color}" stroke-width="${sel ? 9 : 4}" stroke-linecap="round" stroke-linejoin="round" opacity="${selectedId && !sel ? 0.55 : 1}"${dash}/>`;
-    const km = r.legs.reduce((s, l) => s + l[1], 0);
-    const label = main === 'air' ? `บิน ${num(km)} กม.` : `${m.short} ${num(km)} กม.`;
-    const w = label.length * 6.6 + 16;
-    pills += `<g opacity="${selectedId && !sel ? 0.75 : 1}"><rect x="${(mid[0] - w / 2).toFixed(0)}" y="${(mid[1] - 11).toFixed(0)}" width="${w.toFixed(0)}" height="22" rx="6" fill="${m.color}"/><text x="${mid[0].toFixed(0)}" y="${(mid[1] + 4).toFixed(0)}" fill="${m.ink}" text-anchor="middle">${label}</text></g>`;
-    if (Array.isArray(r.path)) for (const p of r.path) for (const [k, n] of Object.entries(NODES)) if (n.x === p[0] && n.y === p[1]) stops.set(k, n);
-  }
-  stops.delete('BKK'); stops.delete(dest);
-  let nodes = '';
-  for (const [k, n] of stops) nodes += `<circle cx="${n.x}" cy="${n.y}" r="6" fill="#fff" stroke="#1C1F2A" stroke-width="3"/><text class="lbl" x="${n.x + 9}" y="${n.y + 16}">${n.name}</text>`;
-  const o = NODES.BKK, t = NODES[dest];
-  const trees = TREES.map(([x, y]) => `<rect x="${x - 1}" y="${y}" width="3" height="7" fill="#8A5A34"/><circle cx="${x + 0.5}" cy="${y - 1}" r="7" fill="#3FA33A"/><circle cx="${x - 1}" cy="${y - 3}" r="4" fill="#62C44A"/>`).join('');
-  return `<svg class="map" role="img" aria-label="แผนที่เส้นทางจากกรุงเทพฯ ไป${esc(DESTS[dest])}" viewBox="0 0 600 570">
-    <rect width="600" height="570" fill="#2F96E8"/>
-    <g fill="none" stroke="#8FD0FF" stroke-width="3" stroke-linecap="round"><path d="M300 420c20 6 40 6 60 0M420 300c20 6 40 6 60 0M60 420c16 5 32 5 48 0M480 440c20 6 40 6 60 0M300 520c16 5 32 5 48 0"/></g>
-    <path d="${LAND}" transform="translate(0 8)" fill="#4E9A33"/>
-    <path d="${LAND}" fill="#8CD15A" stroke="#F2E3B8" stroke-width="6" stroke-linejoin="round"/>
-    ${trees}${paths}${nodes}
-    <g>${isoBox(o.x - 4, o.y - 14, 3, 2, 1.4, '#F7B500', 7)}</g>
-    <g>${isoBox(t.x - 2, t.y - 20, 1.6, 1.4, 3.2, '#E8432F', 7)}</g>
-    <text class="lbl" x="${o.x - 70}" y="${o.y + 4}">กรุงเทพฯ</text>
-    <text class="lbl big" x="${t.x + 12}" y="${t.y - 18}" text-anchor="${t.x > 480 ? 'end' : 'start'}">${esc(DESTS[dest])}</text>
-    <g class="pill">${pills}</g>
-  </svg>`;
-}
-
 // อันดับจากผลสะสม
 export function standings(teams, results) {
   return teams.map(t => {
@@ -195,3 +130,14 @@ export function standings(teams, results) {
     return { ...t, cumulative: last ? Number(last.cumulative) : 0, weeks: rs };
   }).sort((a, b) => b.cumulative - a.cumulative || a.name.localeCompare(b.name));
 }
+
+// ---------- ไอคอนสินค้าแบบกล่อง 3 มิติ ----------
+const crate = (a, b, c) => `<path d="M24 6 42 15v19L24 43 6 34V15z" fill="${b}"/><path d="M24 6 42 15 24 24 6 15z" fill="${a}"/><path d="M24 24 42 15v19L24 43z" fill="${c}"/>`;
+const ART = {
+  general: crate('#F0C48A', '#D79A55', '#B97C3B') + '<path d="M15 10.500 33 19.500v7l-4-1.600v-4L11 12.500z" fill="#fff" opacity=".75"/>',
+  perishable: crate('#BFEFFF', '#7CCBF0', '#4FA5D6') + '<path d="M15 24v9m-4-7 8 5m0-5-8 5" stroke="#fff" stroke-width="2.500" stroke-linecap="round"/>',
+  highvalue: crate('#8C7BE0', '#6A57C9', '#4E3DA6') + '<path d="m24 11 6 4-6 5-6-5z" fill="#FFE27A"/>',
+  heavy: crate('#A9B4C2', '#7E8B9C', '#5D6979') + '<circle cx="15" cy="28" r="6" fill="none" stroke="#FFC93A" stroke-width="3" stroke-dasharray="3 1.700"/><circle cx="15" cy="28" r="2" fill="#FFC93A"/>'
+};
+export const cargoIcon = (c) => `<svg class="cargo" viewBox="0 0 48 48" fill="none" aria-hidden="true">${ART[c] || ART.general}</svg>`;
+export const CARGO_SHORT = { general: 'สินค้าทั่วไป', perishable: 'ของสด', heavy: 'เครื่องจักรหนัก', highvalue: 'มูลค่าสูง' };

@@ -11,13 +11,15 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
+<canvas id="map" role="img" aria-label="แผนที่เส้นทางขนส่ง"></canvas>
+<div id="toast" role="status"></div>
 <div class="wrap" id="app"><p>กำลังโหลด…</p></div>
 <script type="module">
 import { db } from './js/db.js';
 import { MODES, MODE_ORDER, ROUTES, EVENTS, DESTS, RULES, LINES, ORDERS, CARGO, cardById } from './js/data.js';
 import * as E from './js/engine.js';
-import { logo, mockBanner, esc, $, baht, num, fmtClock, secondsLeft, routeLegsText, modeCards, rulesLine, cargoText, revText, eventCards, rulesHTML, standings, game, weekCardIds, cardOutcomes } from './js/common.js';
-import { mapHTML, bindMap } from './js/map.js';
+import { logo, mockBanner, esc, $, baht, num, fmtClock, secondsLeft, routeLegsText, modeCards, rulesLine, cargoText, revText, eventCards, rulesHTML, standings, game, weekCardIds, cardOutcomes, cargoIcon, CARGO_SHORT } from './js/common.js';
+import { Map3D, iconURL } from './js/map3d.js';
 import { resultTable, modeBar, kpiRow, summaryLine, SHIP_NOTE } from './js/report.js';
 import { flipCardHTML, confetti, awards, podiumHTML, awardsHTML } from './js/fx.js';
 const rushKey = (room) => { const rb = game(room).rush; return rb && rb.week === room.week ? JSON.stringify([rb.closed, rb.winners]) : ''; };
@@ -26,7 +28,12 @@ const code = (new URLSearchParams(location.search).get('room') || '').toUpperCas
 const teamId = new URLSearchParams(location.search).get('team') || localStorage.getItem('mmrush-team-' + code);
 if (!code || !teamId) location.href = 'index.html' + (code ? '?room=' + code : '');
 
-const S = { room: null, team: null, teams: [], results: [], plans: [], submitted: false, sel: null, drafts: {}, dirty: new Set(), msg: '', loadedWeek: null, lastPhase: null };
+const S = { room: null, team: null, teams: [], results: [], plans: [], submitted: false, sel: null, drafts: {}, dirty: new Set(), loadedWeek: null, lastPhase: null };
+
+const phone = matchMedia('(max-width:820px)');
+const map = new Map3D($('#map'));
+S.dn = phone.matches; S.rushOpen = true;
+let tt; const toast = (t) => { $('#toast').textContent = t; $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), 2600); };
 
 async function refresh(force = false) {
   try {
@@ -36,6 +43,8 @@ async function refresh(force = false) {
     const ids = teams.map(t => t.id);
     const results = await db.listResults(ids);
     const phaseChanged = !S.room || room.phase !== S.room.phase || room.week !== S.room.week || room.rush_released !== S.room.rush_released || rushKey(room) !== rushKey(S.room);
+    if (S.room && rushKey(room) !== rushKey(S.room)) S.rushOpen = true;
+    if (S.room && room.week !== S.room.week) S.dn = phone.matches;
     S.room = room; S.teams = teams; S.results = results;
     S.team = teams.find(t => t.id === teamId);
     if (!S.team) { localStorage.removeItem('mmrush-team-' + code); location.href = 'index.html?room=' + code; return; }
@@ -86,7 +95,8 @@ function rushBoard() {
       <details><summary class="small" style="cursor:pointer;font-weight:600">ดูเส้นทางที่ไปได้</summary><div class="small" style="margin-top:4px">${ROUTES[o.dest].map(rt => `${esc(rt.name)}: ${esc(routeLegsText(rt))}${E.routeBlockReason(rt, o) ? ' (' + esc(E.routeBlockReason(rt, o)) + ')' : ''}`).join('<br>')}</div></details>
       ${act}</div>`;
   };
-  return `<div class="rushboard"><div class="top"><h2 class="grow" style="font-size:21px;color:#fff">${rb.closed ? 'ผลประมูลงานด่วน' : 'บอร์ดงานด่วน · เปิดประมูล'}</h2>${rb.closed ? '' : `<span class="chip timer" id="bidtimer">${fmtClock(left)}</span>`}</div>
+  if (!S.rushOpen) return `<button id="rushpill" data-act="rushopen">${rb.closed ? 'ดูผลประมูลงานด่วน' : `บอร์ดงานด่วน <span id="bidtimer">${fmtClock(left)}</span>`}</button>`;
+  return `<div class="rushboard" id="rush"><div class="top"><h2 class="grow" style="font-size:21px;color:#fff">${rb.closed ? 'ผลประมูลงานด่วน' : 'บอร์ดงานด่วน · เปิดประมูล'}</h2>${rb.closed ? '' : `<span class="chip timer" id="bidtimer">${fmtClock(left)}</span>`}<button class="btn" data-act="rushclose">${rb.closed ? 'ปิด' : 'กลับไปดูแผนที่'}</button></div>
     ${rb.closed ? '' : '<div class="small">อยากได้งานไหนให้เสนอค่าธรรมเนียมต่อตัน ส่งได้ครั้งเดียว ราคาต่ำสุดที่ไม่เกินเพดานชนะ ชนะได้หลายงาน แต่ต้องมีที่ว่างพอส่ง</div>'}
     <div class="fcards">${jobs.map(job).join('')}</div></div>`;
 }
@@ -137,29 +147,46 @@ function header() {
     <div class="chip">กำไรสะสม ${baht(cumulative(teamId))}</div>
     <div class="chip">อันดับ ${rankOf(teamId)} / ${S.teams.length}</div>
     <button class="chip" style="border:none;cursor:pointer" data-act="rules">กติกา</button>
-  </header>${mockBanner()}
+  </header>${mockBanner()}${dialogs()}`;
+}
+function dialogs() {
+  return `<dialog class="rulesdlg" id="modesdlg"><div class="dlgtop"><h2 style="font-size:20px">การ์ดรูปแบบขนส่ง</h2><button class="btn" data-act="closemodes">ปิด</button></div><div class="small" style="font-weight:500;margin-bottom:12px">${rulesLine()}</div><div class="modes">${modeCards()}</div></dialog>
   <dialog class="rulesdlg" id="rulesdlg"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h2 style="font-size:20px">กติกาเกม</h2><button class="btn" data-act="closerules">ปิด</button></div>${rulesHTML()}</dialog>`;
 }
 function renderHeaderOnly() {
   const t = $('#timer'); if (!t || !S.room) return;
   const left = secondsLeft(S.room);
+  t.classList.toggle('hold', S.room.paused_left != null);
   t.textContent = fmtClock(left); t.classList.toggle('low', left <= 60);
   const bt = $('#bidtimer'), rb = game(S.room).rush;
   if (bt && rb) { const l = Math.max(0, Math.round((new Date(rb.until).getTime() - Date.now()) / 1000)); bt.textContent = fmtClock(l); bt.classList.toggle('low', l <= 20); }
 }
 
 function render() {
-  const r = S.room;
-  let body = '';
-  if (r.phase === 'lobby') body = lobbyView();
-  else if (r.phase === 'planning') body = planningView();
-  else if (r.phase === 'results') body = resultView(r.week);
-  else if (r.phase === 'reveal') body = revealView();
-  else body = endView();
-  $('#app').innerHTML = header() + body;
-  if (r.phase === 'planning' && S.sel) { const o = ordersNow().find(x => x.id === S.sel); if (o) bindMap(o.dest); }
+  const r = S.room, plan = r.phase === 'planning';
+  const keep = ['jobs', 'pb'].map(id => { const el = $('#' + id); return el && [id, el.scrollLeft, el.scrollTop, el.dataset.k]; }).filter(Boolean);
+  document.body.className = plan ? 'plan' : 'scene';
+  map.team = S.team.color;
+  if (plan) {
+    $('#app').innerHTML = planningView();
+    for (const [id, x, y, k] of keep) { const el = $('#' + id); if (el && el.dataset.k === k) { el.scrollLeft = x; el.scrollTop = y; } }
+    syncMap();
+  } else {
+    const body = r.phase === 'lobby' ? lobbyView() : r.phase === 'results' ? resultView(r.week) : r.phase === 'reveal' ? revealView() : endView();
+    $('#app').innerHTML = header() + body;
+    if (S.back !== r.phase) { S.back = r.phase; map.backdrop(); }
+  }
+  if (plan) S.back = null;
   afterRender();
 }
+function syncMap() {
+  const o = ordersNow().find(x => x.id === S.sel); if (!o) return;
+  const d = S.drafts[o.id];
+  map.size();
+  map.setInset(phone.matches ? { l: 0, r: 46, t: 142, b: 142 } : { l: 300, r: 390, t: 70, b: 20 });
+  map.show(o.dest, [d.slots[0].route_id, d.split && d.slots[1].route_id].filter(Boolean)); map.play();
+}
+phone.addEventListener('change', () => { S.dn = phone.matches; if (S.room) render(); });
 
 // ---------- เปิดการ์ดพยากรณ์ ----------
 const FX = {};
@@ -217,22 +244,16 @@ function modesSection() {
 }
 
 function orderCard(o) {
-  const planned = plannedTons(o.id);
+  const planned = plannedTons(o.id), d = S.drafts[o.id], saved = d?.decided && !S.dirty.has(o.id);
   const tag = o.backlog ? '<span class="tag bad">งานค้าง</span>' : o.rush ? '<span class="tag warn">งานด่วน</span>' : '';
-  const d = S.drafts[o.id];
-  const st = S.dirty.has(o.id) ? '<span class="tag warn">ยังไม่บันทึก</span>' : d && d.decided ? (planned >= o.tons ? '<span class="tag ok">วางแผนแล้ว</span>' : `<span class="tag ok">วางแผนแล้ว · เลื่อน ${o.tons - planned} ตัน</span>`) : '<span class="tag idle">ยังไม่วางแผน</span>';
-  const n = Math.max(1, Math.ceil(o.tons / 10)), done = Math.min(n, Math.round(planned / 10));
-  return `<button class="ord ${S.sel === o.id ? 'sel' : ''}" data-ord="${o.id}">
-    <div class="ot"><b>${o.id} · ${esc(DESTS[o.dest])}</b><span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${tag}${st}</span></div>
-    <div class="small muted" style="margin-top:4px">${o.tons} ตัน · ${esc(cargoText(o))} · ถึงภายในวันที่ ${o.due}${o.rush ? ' · เข้ามาวันพุธ' : ''}</div>
-    <div class="small" style="margin-top:2px;font-weight:600">${revText(o)}</div>
-    <div class="dots" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i class="${i < done ? 'done' : ''}"></i>`).join('')}</div>
-  </button>`;
+  const stamp = saved ? `<i class="stamp ${S.justSaved === o.id ? 'new' : ''}">${planned >= o.tons ? 'วางแผนแล้ว' : planned ? `วางแผนแล้ว · เลื่อน ${o.tons - planned} ตัน` : 'เลื่อนทั้งงาน'}</i>` : S.dirty.has(o.id) ? '<i class="stamp wait">ยังไม่บันทึก</i>' : '';
+  return `<button class="job" data-ord="${o.id}" aria-pressed="${S.sel === o.id}">${cargoIcon(o.cargo)}<b>${esc(DESTS[o.dest])} ${tag}</b>
+    <span>${o.id} · ${o.tons} ตัน · ${CARGO_SHORT[o.cargo]}<br>ถึงภายในวันที่ ${o.due}</span><em>ค่าจ้าง ${baht(o.revPerTon)} ต่อตัน</em>${stamp}</button>`;
 }
 
-function capRows() {
+function capRows(only) {
   const used = E.capacityUse(draftPlans());
-  const keys = ['road', ...Object.keys(LINES).filter(k => k.startsWith('rail')), 'coastal', ...Object.keys(LINES).filter(k => k.startsWith('ocean')), 'air'];
+  const keys = only || ['road', ...Object.keys(LINES).filter(k => k.startsWith('rail')), 'coastal', ...Object.keys(LINES).filter(k => k.startsWith('ocean')), 'air'];
   return keys.map(k => {
     const m = k.split(':')[0], md = MODES[m];
     const cap = k === 'road' ? md.fleet : E.capOf(k);
@@ -249,60 +270,56 @@ function capRows() {
 
 function overCap() { const u = E.capacityUse(draftPlans()); return Object.entries(u).some(([k, v]) => k !== 'road' && E.capOf(k) != null && v > E.capOf(k)); }
 
+const RATE = (m) => m === 'road' ? `${MODES.road.rate} ฿/คัน/กม.` : m === 'ocean' ? `${MODES.ocean.rate} ฿/ตู้/กม.` : `${MODES[m].rate} ฿/ตัน/กม.`;
+function hud() {
+  const r = S.room, left = secondsLeft(r);
+  return `<header id="hud"><div class="pill"><span class="badge" style="background:${S.team.color}"></span><span class="nm">${esc(S.team.name)}</span><small>อันดับ</small>${rankOf(teamId)}/${S.teams.length}</div>
+    <div class="pill"><span class="coin"></span><span class="${cumulative(teamId) < 0 ? 'money-out' : ''}">${baht(cumulative(teamId))}</span></div>
+    <div class="pill wkp"><small>สัปดาห์ ${r.week}</small><span class="wk">${Array.from({ length: RULES.weeks }, (_, i) => `<i class="${i + 1 < r.week ? 'd' : i + 1 === r.week ? 'n' : ''}"></i>`).join('')}</span><small>เริ่ม${E.dayLabel(E.weekStart(r.week))}</small></div><span class="sp"></span>
+    <button class="pill bt" data-act="modes">การ์ดขนส่ง</button><button class="pill bt" data-act="rules">กติกา</button>
+    <div class="pill timer ${left <= 60 ? 'low' : ''}" id="timer" aria-live="off">${fmtClock(left)}</div></header>`;
+}
+// กล่องสินค้าเติมลงรถ ตู้ หรือตู้รถไฟ
+function bays(slot) {
+  const rt = slot.route_id && E.findRoute(slot.route_id); if (!rt || !slot.tons) return '';
+  const m = rt.legs[0][0], md = MODES[m], unit = m === 'air' ? 5 : 20, cells = m === 'air' ? 5 : 4, per = unit / cells, k = Math.ceil(slot.tons / unit);
+  return `<div class="load" style="--c:${md.color}">${Array.from({ length: k }, (_, i) => `<div class="bay">${Array.from({ length: cells }, (_, j) => `<i class="${slot.tons > i * unit + j * per ? 'f' : ''}"></i>`).join('')}</div>`).join('')}</div>
+    <p>${m === 'road' ? `ใช้รถ ${k} คัน คันละ 20 ตัน` : m === 'ocean' ? `ใช้ ${k} ตู้ ตู้ละ 20 ตัน` : `ใช้ที่ว่าง${md.name} ${slot.tons} ตัน`}</p>`;
+}
 function planningView() {
-  const r = S.room;
-  const list = ordersNow();
-  const o = list.find(x => x.id === S.sel);
-  const locked = S.submitted;
-  let panel = '<p class="muted">ไม่มีงานในสัปดาห์นี้</p>';
+  const r = S.room, list = ordersNow(), o = list.find(x => x.id === S.sel), locked = S.submitted, dis = locked ? 'disabled' : '';
+  let panel = '<p>ไม่มีงานในสัปดาห์นี้</p>', foot = '';
   if (o) {
-    const d = S.drafts[o.id];
-    const routes = ROUTES[o.dest];
+    const d = S.drafts[o.id], routes = ROUTES[o.dest], rest = o.tons - plannedTons(o.id);
+    const step = (f, v, name) => `<div class="ton"><button class="b" data-step="${f}" data-by="-1" aria-label="ลดตัน" ${dis}>−</button><label>${name}<input type="number" inputmode="numeric" min="0" max="${o.tons}" data-f="${f}" value="${v}" ${dis}></label><button class="b" data-step="${f}" data-by="1" aria-label="เพิ่มตัน" ${dis}>+</button></div>`;
     const opts = routes.map(rt => {
-      const blocked = E.routeBlockReason(rt, o);
-      const m = MODES[rt.legs[0][0]];
-      const sched = MODES[E.scheduleMode(rt)].daysText;
-      return `<button class="route ${d.slots[0].route_id === rt.id ? 'sel' : ''} ${blocked ? 'blocked' : ''}" data-route="${rt.id}" ${blocked || locked ? 'disabled' : ''} style="${d.slots[0].route_id === rt.id ? 'box-shadow:0 4px 0 ' + m.color : ''}">
-        <span class="mi" style="background:${m.color};color:${m.ink}">${m.short}</span>
-        <span style="flex:1"><b>${esc(rt.name)}</b><span class="s">${blocked ? esc(blocked) : esc(routeLegsText(rt)) + ' · ออก' + sched}</span></span></button>`;
+      const no = E.routeBlockReason(rt, o), m = rt.legs[0][0], on = d.slots[0].route_id === rt.id;
+      return `<button class="rt" data-route="${rt.id}" style="--c:${MODES[m].color}" aria-pressed="${on}" ${no || locked ? 'disabled' : ''}><img class="v-${m}" src="${iconURL(m, S.team.color)}" alt=""><span><b>${esc(rt.name)}</b><small>${no ? esc(no) : rt.legs.map(l => `${MODES[l[0]].short} ${l[1].toLocaleString('en-US')} กม. (${RATE(l[0])})`).join(' + ')}</small>${no ? '' : `<small>ออก${MODES[E.scheduleMode(rt)].daysText} · ขนถ่าย ${rt.transfers}${rt.borders ? ` · ด่าน ${rt.borders}` : ''}</small>`}</span></button>`;
     }).join('');
-    const rest = o.tons - plannedTons(o.id);
-    const slot2 = d.split ? `<div class="grid2">
-        <label class="f">เส้นทางที่ 2<select class="in" data-f="r2" ${locked ? 'disabled' : ''}><option value="">เลือก</option>${routes.filter(rt => !E.routeBlockReason(rt, o)).map(rt => `<option value="${rt.id}" ${d.slots[1].route_id === rt.id ? 'selected' : ''}>${esc(rt.name)}</option>`).join('')}</select></label>
-        <label class="f">ตัน (เส้นทางที่ 2)<input class="in" type="number" min="0" max="${o.tons}" data-f="t2" value="${d.slots[1].tons}" ${locked ? 'disabled' : ''}></label></div>` : '';
-    panel = `<div><h2 style="font-size:19px">วางแผนงาน ${o.id}</h2><div class="small muted">${esc(DESTS[o.dest])} · ${o.tons} ตัน · ${esc(cargoText(o))} · ถึงภายในวันที่ ${o.due}</div><div class="small" style="font-weight:600">${revText(o)}</div></div>
+    const chosen = d.slots.map(x => x.route_id && E.findRoute(x.route_id)).filter(Boolean), keys = [...new Set(chosen.flatMap(rt => E.routeKeys(rt)))].filter(k => k === 'road' || E.capOf(k) != null);
+    panel = `<div data-act="sheet"><h2>${o.id} · ไป${esc(DESTS[o.dest])}</h2><p>${o.tons} ตัน · ${esc(cargoText(o))} · ถึงภายในวันที่ ${o.due}</p><p class="rev">${revText(o)}</p></div>
+      ${locked ? '<div class="done"><b>ส่งแผนสัปดาห์นี้แล้ว</b>รออาจารย์จบสัปดาห์ ถ้าต้องแก้ กดขอแก้แผนได้ก่อนหมดเวลา</div>' : ''}
       ${opts}
-      <div class="slot">
-        <div class="grid2">
-          <label class="f">ส่งเส้นทางหลัก (ตัน)<input class="in" type="number" min="0" max="${o.tons}" data-f="t1" value="${d.slots[0].tons}" ${locked ? 'disabled' : ''}></label>
-          <label class="f">เลื่อนไปสัปดาห์หน้า (ตัน)<input class="in" value="${Math.max(0, rest)}" disabled></label>
-        </div>
-        <label class="small" style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" data-f="split" ${d.split ? 'checked' : ''} ${locked ? 'disabled' : ''}> แบ่งส่ง 2 เส้นทาง</label>
-        ${slot2}
-        ${rest < 0 ? '<div class="err">ตันรวมเกินงานนี้ ลดตันลงก่อนบันทึก</div>' : ''}
-      </div>
-      <div class="slot"><div class="small" style="font-weight:600">ที่ว่างที่ทีมใช้ไปในสัปดาห์นี้</div>${capRows()}${overCap() ? '<div class="err">บางโหมดเกินที่ว่าง ส่วนเกินจะถูกเลื่อนไปสัปดาห์หน้าเมื่อจบสัปดาห์</div>' : ''}</div>
-      <div class="grid2">
-        <label class="f">ทีมคำนวณค่าขนส่งได้ (บาท)<input class="in" inputmode="numeric" data-f="ec" value="${esc(d.est_cost)}" placeholder="ไม่บังคับ" ${locked ? 'disabled' : ''}></label>
-        <label class="f">ทีมคาดว่าถึงวันที่<input class="in" inputmode="numeric" data-f="ed" value="${esc(d.est_day)}" placeholder="ไม่บังคับ" ${locked ? 'disabled' : ''}></label>
-      </div>
-      <div class="small" role="status" style="font-weight:600">${esc(S.msg)}</div>
-      <button class="btn red big wide" data-act="save" ${locked || rest < 0 ? 'disabled' : ''}>บันทึกแผนงาน ${o.id}</button>`;
+      ${d.slots[0].route_id ? step('t1', d.slots[0].tons, 'ตันที่ส่ง') + bays(d.slots[0]) : '<p>เลือกเส้นทางก่อน แล้วค่อยใส่จำนวนตัน</p>'}
+      <label class="chk"><input type="checkbox" data-f="split" ${d.split ? 'checked' : ''} ${dis}> แบ่งส่ง 2 เส้นทาง</label>
+      ${d.split ? `<label class="f">เส้นทางที่ 2<select class="in" data-f="r2" ${dis}><option value="">เลือก</option>${routes.filter(rt => !E.routeBlockReason(rt, o)).map(rt => `<option value="${rt.id}" ${d.slots[1].route_id === rt.id ? 'selected' : ''}>${esc(rt.name)}</option>`).join('')}</select></label>${step('t2', d.slots[1].tons, 'ตันของเส้นทางที่ 2')}${bays(d.slots[1])}` : ''}
+      ${rest < 0 ? '<div class="err">ตันรวมเกินงานนี้ ลดตันลงก่อนบันทึก</div>' : rest > 0 ? `<div class="defer">เลื่อนไปสัปดาห์หน้า ${rest} ตัน</div>` : ''}
+      ${keys.length ? `<div class="slot"><b class="h">ที่ว่างที่ทีมใช้ไปสัปดาห์นี้</b>${capRows(keys)}</div>` : ''}
+      ${overCap() ? '<div class="err">บางโหมดเกินที่ว่าง ส่วนเกินจะถูกเลื่อนไปสัปดาห์หน้าเมื่อจบสัปดาห์</div>' : ''}
+      <details class="slot" id="capall" ${S.capOpen ? 'open' : ''}><summary>ดูที่ว่างทุกสาย</summary>${capRows()}</details>
+      <div class="grid2"><label class="f">ค่าขนส่งที่ทีมคำนวณ (บาท)<input class="in" inputmode="numeric" data-f="ec" value="${esc(d.est_cost)}" placeholder="ลองคิดเลข" ${dis}></label>
+        <label class="f">คาดว่าถึงวันที่<input class="in" inputmode="numeric" data-f="ed" value="${esc(d.est_day)}" placeholder="ไม่บังคับ" ${dis}></label></div>`;
+    const go = !plannedTons(o.id) ? 'บันทึกว่าเลื่อนทั้งงาน' : S.drafts[o.id].decided && !S.dirty.has(o.id) ? 'บันทึกอีกครั้ง' : { road: 'บันทึกและออกรถ', rail: 'บันทึกและออกขบวน', air: 'บันทึกและขึ้นบิน' }[chosen[0]?.legs[0][0]] || 'บันทึกและออกเรือ';
+    foot = locked ? '' : `<button class="b go" data-act="save" ${rest < 0 ? 'disabled' : ''}>${go}</button>`;
   }
-  const doneCount = list.filter(x => S.drafts[x.id]?.decided && !S.dirty.has(x.id)).length;
-  const submitBox = locked
-    ? `<div class="slot" style="background:#DDF4D8"><b>ส่งแผนสัปดาห์นี้แล้ว</b><span class="small">รออาจารย์จบสัปดาห์ ถ้าต้องแก้ กดขอแก้แผนได้ก่อนหมดเวลา</span><button class="btn" data-act="unsubmit">ขอแก้แผน</button></div>`
-    : `<button class="btn dark wide" data-act="submit">ส่งแผนทั้งสัปดาห์ (วางแผนแล้ว ${doneCount} จาก ${list.length} งาน)</button>`;
-  return `${rushBoard()}<div class="board">
-    <section class="orders"><h2 style="font-size:19px">ใบสั่งงานสัปดาห์นี้</h2><div class="olist">${list.map(orderCard).join('')}</div>
-      ${eventCards(r.week, weekCardIds(r, r.week))}
-    </section>
-    <section style="display:flex;flex-direction:column;gap:10px;min-width:0">
-      <div class="top"><h2 class="grow" style="font-size:19px">แผนที่เส้นทาง${o ? 'ไป' + esc(DESTS[o.dest]) : ''}</h2><span class="small">ตัวเลขบนเส้น = ระยะทางของแต่ละช่วงที่ใช้คิดเงิน</span></div>
-      ${o ? mapHTML(o.dest, S.drafts[o.id].slots[0].route_id) : ''}
-    </section>
-    <section class="card pad panel">${panel}${submitBox}</section>
-  </div>${modesSection()}`;
+  const doneCount = list.filter(x => S.drafts[x.id]?.decided && !S.dirty.has(x.id)).length, all = list.length > 0 && doneCount === list.length;
+  foot += locked ? '<button class="b" data-act="unsubmit">ขอแก้แผน</button>' : `<button class="b send ${all ? 'all' : ''}" data-act="submit">ส่งแผนทั้งสัปดาห์ (${doneCount}/${list.length})</button>`;
+  return `${hud()}
+    <nav id="jobs" data-k="${r.week}" aria-label="ใบสั่งงานสัปดาห์นี้">${list.map(orderCard).join('')}${eventCards(r.week, weekCardIds(r, r.week))}</nav>
+    <div id="ctl"><button class="b" data-z="in" aria-label="ซูมเข้า">+</button><button class="b" data-z="out" aria-label="ซูมออก">−</button><button class="b" data-z="fit" aria-label="ดูทั้งเส้นทาง">⤢</button><button class="b" data-z="dim" aria-label="สลับมุมมอง 2D และ 3D">${map.tiltTo ? '2D' : '3D'}</button></div>
+    <section id="plan" class="${S.dn ? 'dn' : ''}" aria-label="วางแผนงาน"><button id="grab" data-act="sheet" aria-label="ย่อหรือขยายแผงวางแผน"></button><div id="pb" data-k="${S.sel}">${panel}</div><div id="pf">${foot}</div></section>
+    ${all && !locked ? '<button class="b go" id="allgo" data-act="submit">ครบทุกงานแล้ว ส่งแผนเลย</button>' : ''}
+    ${rushBoard()}${mockBanner() ? '<div id="note">โหมดทดลอง ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น</div>' : ''}${dialogs()}`;
 }
 
 function resultView(week) {
@@ -313,7 +330,7 @@ function resultView(week) {
     ${kpiRow(data, `สัปดาห์นี้ · อันดับรวม ${rank}/${S.teams.length}`)}
     <div class="small muted">${SHIP_NOTE}</div>
     <div class="small" style="font-weight:600">${summaryLine(data)}</div>
-    ${eventCards(week, (data.events || []).map(e => e.id), data.events || [])}
+    <div class="evs">${eventCards(week, (data.events || []).map(e => e.id), data.events || [])}</div>
     ${modeBar(data)}${resultTable(data)}
     <p class="small muted noprint">รออาจารย์เริ่มสัปดาห์ถัดไป</p>`;
 }
@@ -335,16 +352,28 @@ function endView() {
 // ---------- การกด ----------
 document.addEventListener('click', async e => {
   const ord = e.target.closest('[data-ord]');
-  if (ord) { S.sel = ord.dataset.ord; S.msg = ''; render(); return; }
+  if (ord) { S.sel = ord.dataset.ord; S.rushOpen = false; S.justSaved = null; render(); $(`[data-ord="${S.sel}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' }); return; }
+  const z = e.target.closest('[data-z]')?.dataset.z;
+  if (z) { if (z === 'fit') map.fit(); else if (z === 'dim') { map.setTilt(!map.tiltTo); e.target.textContent = map.tiltTo ? '2D' : '3D'; } else map.zoom(z === 'in' ? 1.35 : .74); return; }
+  const sb = e.target.closest('[data-step]');
+  if (sb && S.sel) {
+    const d = S.drafts[S.sel], o = ordersNow().find(x => x.id === S.sel), i = sb.dataset.step === 't1' ? 0 : 1, by = o.tons <= 10 || d.slots[i].route_id?.endsWith('-air') ? 1 : 5;
+    const other = i ? d.slots[0].tons : d.split ? d.slots[1].tons : 0, v = d.slots[i].tons + by * sb.dataset.by;
+    d.slots[i].tons = Math.max(0, Math.min(o.tons - other, v)); S.dirty.add(S.sel); S.justSaved = null; render(); $(`[data-step="${sb.dataset.step}"][data-by="${sb.dataset.by}"]`)?.focus({ preventScroll: true }); return;
+  }
   const rt = e.target.closest('[data-route]');
   if (rt && !rt.disabled) {
     const d = S.drafts[S.sel]; const o = ordersNow().find(x => x.id === S.sel);
     d.slots[0].route_id = rt.dataset.route;
     if (!d.slots[0].tons) d.slots[0].tons = o.tons - (d.split ? d.slots[1].tons : 0);
-    S.dirty.add(S.sel); S.msg = 'ยังไม่ได้บันทึก'; render(); return;
+    S.dirty.add(S.sel); S.justSaved = null; render(); return;
   }
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'rules') { $('#rulesdlg').showModal(); return; }
+  if (act === 'modes') { $('#modesdlg').showModal(); return; }
+  if (act === 'closemodes') { $('#modesdlg').close(); return; }
+  if (act === 'sheet') { if (phone.matches) { S.dn = !S.dn; $('#plan').classList.toggle('dn', S.dn); } return; }
+  if (act === 'rushopen' || act === 'rushclose') { S.rushOpen = act === 'rushopen'; render(); return; }
   if (act === 'flipcard') {
     const btn = e.target.closest('button'); btn.disabled = true;
     const id = btn.dataset.card;
@@ -386,21 +415,22 @@ document.addEventListener('input', e => {
   if (f === 't2') d.slots[1].tons = Math.max(0, parseInt(e.target.value) || 0);
   if (f === 'ec') d.est_cost = e.target.value.replace(/[^\d.]/g, '');
   if (f === 'ed') d.est_day = e.target.value.replace(/\D/g, '');
-  S.dirty.add(S.sel); S.msg = 'ยังไม่ได้บันทึก';
+  S.dirty.add(S.sel); S.justSaved = null;
 });
+document.addEventListener('toggle', e => { if (e.target.id === 'capall') S.capOpen = e.target.open; }, true);
 document.addEventListener('change', e => {
   const f = e.target.dataset?.f; if (!f || !S.sel) return;
   const d = S.drafts[S.sel];
   if (f === 'split') { d.split = e.target.checked; if (!d.split) d.slots[1] = { route_id: null, tons: 0 }; }
   if (f === 'r2') d.slots[1].route_id = e.target.value || null;
-  S.dirty.add(S.sel); S.msg = 'ยังไม่ได้บันทึก';
+  S.dirty.add(S.sel); S.justSaved = null;
   if (['split', 'r2', 't1', 't2'].includes(f)) { const pos = document.activeElement?.dataset?.f; render(); if (pos) document.querySelector(`[data-f="${pos}"]`)?.focus(); }
 });
 
 async function saveOrder(id, quiet) {
   const d = S.drafts[id]; if (!d) return;
   const o = ordersNow().find(x => x.id === id);
-  if (plannedTons(id) > o.tons) { S.msg = 'ตันรวมเกินงานนี้'; render(); return; }
+  if (plannedTons(id) > o.tons) { toast('ตันรวมเกินงานนี้ ลดตันลงก่อน'); return; }
   const rows = [];
   const ec = d.est_cost === '' ? null : Number(d.est_cost), ed = d.est_day === '' ? null : parseInt(d.est_day);
   if (d.slots[0].route_id && d.slots[0].tons > 0) rows.push({ slot: 1, route_id: d.slots[0].route_id, tons: d.slots[0].tons, est_cost: ec, est_day: ed });
@@ -411,8 +441,11 @@ async function saveOrder(id, quiet) {
     S.plans = S.plans.filter(p => p.order_id !== id).concat(rows.map(r => ({ ...r, order_id: id, team_id: teamId, week: S.room.week })));
     d.decided = true;
     S.dirty.delete(id);
-    if (!quiet) { S.msg = 'บันทึกแล้ว'; render(); }
-  } catch (e) { S.msg = 'บันทึกไม่สำเร็จ: ' + e.message; render(); }
+    if (!quiet) {
+      S.justSaved = id; S.dn = phone.matches; render();
+      if (rows.length > 1) { toast(`ออกเดินทางไป${DESTS[o.dest]} ${plannedTons(id)} ตัน`); map.run(); } else toast('บันทึกแล้ว งานนี้เลื่อนไปสัปดาห์หน้า');
+    }
+  } catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); }
 }
 
 await refresh(true);
