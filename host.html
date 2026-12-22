@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/vendor/supabase.js"></script>
 <script src="js/vendor/qrcode.js"></script>
 </head>
 <body>
@@ -16,9 +16,11 @@
 <dialog class="teamdlg" id="teamdlg" aria-label="รายละเอียดทีม"><div id="teambody"></div></dialog>
 <script type="module">
 import { db, hashPin } from './js/db.js';
-import { ORDERS, EVENTS, DESTS, RULES, cardById, CARGO } from './js/data.js';
+import { netBar, every, isNetError } from './js/net.js';
+import { makePractice } from './js/practice.js';
+import { ORDERS, EVENTS, DESTS, RULES, cardById, CARGO, useSet } from './js/data.js';
 import * as E from './js/engine.js';
-import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML, game, weekCardIds, cardOutcomes } from './js/common.js';
+import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML, game, weekCardIds, cardOutcomes, isPractice, roundOf, pracTag } from './js/common.js';
 import { HERO_WIDE } from './js/hero.js';
 import { resultTable, modeBar, kpiRow, estCheck, summaryLine, SHIP_NOTE } from './js/report.js';
 import { Map3D } from './js/map3d.js';
@@ -29,6 +31,7 @@ const S = { room: null, teams: [], results: [], subs: [], bids: [], busy: false,
 
 const map = new Map3D($('#map'));
 const paint = () => { document.body.className = 'scene'; map.backdrop(); };
+netBar('เน็ตหลุด กำลังเชื่อมต่อใหม่… ข้อมูลบนจออาจยังไม่ล่าสุด');
 if (!code) createView(); else start();
 
 function createView() {
@@ -53,10 +56,11 @@ function createView() {
 }
 
 async function start() {
-  const room = await db.getRoom(code);
+  let room;
+  try { room = await db.getRoom(code); } catch { $('#app').innerHTML = '<p class="err">เชื่อมต่อไม่ได้ กำลังลองใหม่…</p>'; setTimeout(start, 2500); return; }
   if (!room) { $('#app').innerHTML = '<p class="err">ไม่พบห้องนี้</p><p><a href="host.html">สร้างห้องใหม่</a></p>'; return; }
   if (localStorage.getItem('mmrush-host-' + code) !== room.pin_hash) return pinView(room);
-  await refresh(); setInterval(refresh, 2500); setInterval(tick, 1000);
+  await refresh(); every(2500, refresh); setInterval(tick, 1000);
 }
 
 function pinView(room) {
@@ -75,18 +79,19 @@ function pinView(room) {
 async function refresh() {
   if (S.busy) return;
   try {
-    S.room = await db.getRoom(code);
-    S.teams = await db.listTeams(code);
-    const ids = S.teams.map(t => t.id);
-    S.results = await db.listResults(ids);
-    S.subs = await db.listSubmissions(ids, S.room.week);
-    try { S.bids = await db.listBids(ids, S.room.week); } catch { S.bids = []; }
+    const room = await db.getRoom(code), teams = await db.listTeams(code), ids = teams.map(t => t.id);
+    const rkey = [roundOf(room), room.week, room.phase, ids.length].join(); // ผลเปลี่ยนเฉพาะตอนจบสัปดาห์
+    const [results, subs, bids] = await Promise.all([rkey !== S.rkey ? db.listResults(ids) : S.results, db.listSubmissions(ids, room.week), db.listBids(ids, room.week).catch(() => S.bids)]);
+    if (S.busy) return; // มีการกดปุ่มระหว่างนี้ รอรอบถัดไป
+    useSet(game(room).set);
+    if (S.room && roundOf(room) !== roundOf(S.room)) { S.fx = {}; S.back = null; }
+    Object.assign(S, { room, teams, results, subs, bids, rkey });
     const sig = JSON.stringify([S.room, S.teams.map(t => t.id + t.name), S.results.length, S.subs.map(x => x.team_id).sort(), S.bids.map(x => x.team_id + x.order_id).sort(), S.err]);
     if (sig !== S.sig) { S.sig = sig; render(); }
     const r = S.room, g = game(r);
     // ปิดประมูลอัตโนมัติเมื่อหมดเวลา
     if (r.phase === 'planning' && g.rush && g.rush.week === r.week && !g.rush.closed && Date.now() > new Date(g.rush.until).getTime() && !S.closing) {
-      S.closing = true; try { await closeBids(); } catch (err) { S.err = 'ปิดประมูลไม่สำเร็จ: ' + err.message; } S.closing = false; return refresh();
+      S.closing = true; try { await closeBids(); } catch (err) { S.err = 'ปิดประมูลไม่สำเร็จ: ' + err.message; S.closing = false; return; } S.closing = false; return refresh();
     }
     // เปิดการ์ดครบทุกใบแล้ว: รอให้การ์ดพลิกให้ทุกคนเห็นก่อน แล้วค่อยประมวลผล
     const outs = cardOutcomes(r, r.week, S.bids);
@@ -97,7 +102,7 @@ async function refresh() {
         S.busy = false; S.computing = false; await refresh();
       }, 3800);
     }
-  } catch (e) { console.error(e); }
+  } catch (e) { console.warn(e); }
 }
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.qr')) S.qrOpen = e.target.open; }, true);
 
@@ -122,7 +127,7 @@ function header() {
     return `<span class="${cls}">${w === 1 ? 'สัปดาห์ 1' : w}</span>`;
   }).join('');
   const timer = r.phase === 'planning' ? `<div class="chip timer" id="timer" style="font-size:44px;padding:6px 22px">${fmtClock(secondsLeft(r))}</div>` : '';
-  return `<header class="top"><div class="grow" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px">${logo('m')}<span class="small" style="font-weight:600">ห้อง ${esc(code)} · ${S.teams.length} ทีม</span></div>
+  return `<header class="top"><div class="grow" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px">${logo('m')}<span class="small" style="font-weight:600">ห้อง ${esc(code)} · ${S.teams.length} ทีม ${pracTag(r)}</span></div>
     <div class="weeks">${weeks}</div>${timer}<button class="chip noprint" style="border:none;cursor:pointer" data-act="newroom">ห้องใหม่</button></header>${mockBanner()}${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}`;
 }
 
@@ -158,8 +163,9 @@ function render() {
           <div class="weeks" style="flex-wrap:wrap">${S.teams.map(t => `<span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${t.color};margin-right:6px"></span>${esc(t.name)}</span>`).join('') || '<span>รอทีมแรก…</span>'}</div>
         </div>
       </section>
-      <section style="display:flex;flex-direction:column;gap:14px"><div class="card" style="overflow:hidden">${HERO_WIDE}</div>
-        <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>เริ่มเกม สัปดาห์ 1</button></section></div>
+      <section style="display:flex;flex-direction:column;gap:14px"><div class="card lobbyhero" style="overflow:hidden">${HERO_WIDE}</div>
+        ${modePicker()}
+        <button class="btn red big" data-act="start" ${S.teams.length ? '' : 'disabled'}>${isPractice(r) ? 'เริ่มรอบซ้อม' : roundOf(r) ? 'เริ่มรอบจริง สัปดาห์ 1' : 'เริ่มเกม สัปดาห์ 1'}</button></section></div>
       <section class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">กติกาโดยย่อ</h2>${rulesHTML()}</section>`;
   } else if (r.phase === 'planning') {
     const subN = S.subs.length;
@@ -185,7 +191,7 @@ function render() {
       <div id="rctl"><button class="b" data-act="skip">ข้ามฉาก</button><button class="b" data-act="replay">เล่นซ้ำ</button><span class="pill key">✓ ถึงทันเวลา · +2 ช้า 2 วัน</span></div>
       <aside id="side"><div class="sc"><div class="top"><h2 class="grow" style="font-size:21px">กำไรสะสม</h2><span class="small muted">กดที่ทีมเพื่อดูรายละเอียด</span></div><div id="race">${raceHTML(raceRows())}</div>
         ${eventCards(r.week, weekCardIds(r, r.week), S.results.find(x => x.week === r.week)?.data?.events || [])}</div>
-        <div class="ft">${last ? '<button class="b go" data-act="finish">จบเกมและเปิดช่วงสรุป</button>' : `<button class="b go" data-act="next">เริ่มสัปดาห์ ${r.week + 1}</button>`}</div></aside>`;
+        <div class="ft">${last ? isPractice(r) ? '<button class="b go" data-act="real">จบรอบซ้อม ไปรอบจริง</button><button class="b" data-act="finish">เปิดสรุปรอบซ้อมก่อน</button>' : '<button class="b go" data-act="finish">จบเกมและเปิดช่วงสรุป</button>' : `<button class="b go" data-act="next">เริ่มสัปดาห์ ${r.week + 1}</button>`}</div></aside>`;
   } else {
     body = debrief();
   }
@@ -195,6 +201,21 @@ function render() {
   if (!live && S.back !== r.phase) map.backdrop();
   S.back = r.phase;
   afterRender();
+}
+
+// ---------- เลือกรอบซ้อมหรือรอบจริง ----------
+function modePicker() {
+  const set = game(S.room).set, n = set ? set.weeks : 0;
+  const b = (k, t, sub, cls = '') => `<button class="${cls}" data-act="mode" data-n="${k}" aria-pressed="${n === k}">${t}<div class="small" style="font-weight:500">${sub}</div></button>`;
+  return `<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:18px">รอบนี้เล่นแบบไหน</h2>
+    <div class="pick">${b(0, 'เล่นจริง', 'โจทย์หลัก 4 สัปดาห์ ตรงกับเอกสารเฉลย', 'wide')}${b(1, 'ซ้อม 1 สัปดาห์', 'ลองปุ่ม')}${b(2, 'ซ้อม 2 สัปดาห์', 'มีการ์ด')}${b(4, 'ซ้อม 4 สัปดาห์', 'ครบทุกอย่าง')}</div>
+    ${set ? `<div class="small">สุ่มโจทย์ไว้แล้ว ${set.orders.length} งาน ทุกทีมได้โจทย์เดียวกัน ซ้อมจบแล้วเริ่มรอบจริงในห้องนี้ต่อได้</div><button class="btn" data-act="mode" data-n="${n}">สุ่มโจทย์ใหม่</button>` : ''}</div>`;
+}
+// ล้างผลรอบเดิม ทีมยังอยู่ครบ
+async function newRound(set) {
+  const ids = (await db.listTeams(code)).map(t => t.id), round = roundOf(S.room) + 1;
+  await db.clearRound(ids);
+  await db.updateRoom(code, { phase: 'lobby', week: 1, deadline: null, paused_left: null, rush_released: false, reveal: { round, ...(set ? { set } : {}) } });
 }
 
 // ---------- ลูกเล่นหลังวาดหน้า ----------
@@ -326,7 +347,8 @@ function debrief() {
       <div class="small muted">ส่งถึงทันเวลา ${ot} เที่ยว · ค้างเมื่อจบเกม ${bl} ตัน</div></div></div>`;
   };
   const rows = diffs.map(x => `<tr><th scope="row">${x.o.id} ${esc(DESTS[x.o.dest])} ${x.o.tons} ต.</th><td>${esc(x.b.parts.join(' · '))}<div class="small muted">กำไร ${baht(x.b.profit)}</div></td><td>${esc(x.w.parts.join(' · '))}<div class="small muted">กำไร ${baht(x.w.profit)}</div></td><td class="h" style="font-size:18px">${baht(Math.abs(x.d))}</td></tr>`).join('');
-  return `<section class="card pad" style="display:flex;flex-direction:column;gap:16px"><h1 style="font-size:30px;text-align:center">จบเกม · อันดับสุดท้าย</h1>${podiumHTML(st)}</section>
+  const again = isPractice(S.room) ? `<div class="card pad top"><div class="grow"><b class="h" style="font-size:20px">ซ้อมจบแล้ว</b><div class="small">เริ่มรอบใหม่ในห้องเดิม คะแนนกลับเป็น 0 ทีมไม่ต้องสแกนใหม่</div></div><button class="btn" data-act="again">ซ้อมอีกรอบ โจทย์ใหม่</button><button class="btn red big" data-act="real">ไปรอบจริง</button></div>` : '';
+  return again + `<section class="card pad" style="display:flex;flex-direction:column;gap:16px"><h1 style="font-size:30px;text-align:center">${isPractice(S.room) ? 'จบรอบซ้อม · อันดับรอบนี้' : 'จบเกม · อันดับสุดท้าย'}</h1>${podiumHTML(st)}</section>
     <h2 style="font-size:22px">รางวัลพิเศษ</h2>${awardsHTML(awards(st))}
     <h1 style="font-size:28px">ทีมไหนคิดต่างกันตรงไหน</h1>
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${card(best, 1)}${st.length > 1 ? card(worst, st.length) : ''}</div>
@@ -429,8 +451,8 @@ document.addEventListener('click', async e => {
   try {
     if (act === 'start') {
       const base = { phase: 'planning', week: 1, deadline: inMin(mins(1)), paused_left: null, rush_released: false };
-      try { await db.updateRoom(code, { ...base, reveal: { deck: E.drawDeck(), used: [] } }); }
-      catch (err) { await db.updateRoom(code, base); S.err = 'ยังไม่ได้รัน SQL อัปเดต (supabase-update-2.sql) เกมจึงไม่มีการ์ดพยากรณ์และบอร์ดประมูล'; }
+      try { await db.updateRoom(code, { ...base, reveal: { round: roundOf(r), ...(game(r).set ? { set: game(r).set } : {}), deck: E.drawDeck(), used: [] } }); }
+      catch (err) { if (isPractice(r) || isNetError(err.message)) throw err; await db.updateRoom(code, base); S.err = 'ยังไม่ได้รัน SQL อัปเดต (supabase-update-2.sql) เกมจึงไม่มีการ์ดพยากรณ์และบอร์ดประมูล'; }
     }
     if (act === 'rush') {
       const g = game(r), until = new Date(Date.now() + 120000).toISOString();
@@ -438,6 +460,14 @@ document.addEventListener('click', async e => {
       await db.updateRoom(code, { rush_released: true, ...more, reveal: { ...g, rush: { week: r.week, until, closed: false, winners: {} } } });
     }
     if (act === 'closebids') await closeBids();
+    if (act === 'mode' && r.phase === 'lobby') {
+      const n = Number(e.target.closest('[data-n]').dataset.n), set = n ? makePractice(n) : null;
+      await db.updateRoom(code, { reveal: { round: roundOf(r), ...(set ? { set } : {}) } });
+    }
+    if (act === 'real' || act === 'again') {
+      if (!confirm(act === 'real' ? 'ล้างคะแนนรอบซ้อม แล้วไปหน้ารอเริ่มรอบจริงเลยไหม' : 'ล้างคะแนนรอบนี้ แล้วสุ่มโจทย์ซ้อมชุดใหม่เลยไหม')) { S.busy = false; return; }
+      await newRound(act === 'again' ? makePractice(game(r).set.weeks) : null);
+    }
     if (act === 'plus') await db.updateRoom(code, r.paused_left != null ? { paused_left: r.paused_left + 60 } : { deadline: new Date(new Date(r.deadline).getTime() + 60000).toISOString() });
     if (act === 'pause') await db.updateRoom(code, r.paused_left != null ? { deadline: new Date(Date.now() + r.paused_left * 1000).toISOString(), paused_left: null } : { paused_left: Math.max(0, Math.floor(secondsLeft(r))), deadline: null });
     if (act === 'end') {
@@ -495,7 +525,7 @@ function downloadCSV() {
   const csv = '\ufeff' + lines.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  a.download = `multimodal-${code}.csv`; a.click();
+  a.download = `multimodal-${code}${isPractice(S.room) ? '-practice' : ''}.csv`; a.click();
 }
 </script>
 </body>

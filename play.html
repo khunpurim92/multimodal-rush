@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <style>@media print{.noprint{display:none!important}body{background:#fff}}</style>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/vendor/supabase.js"></script>
 </head>
 <body>
 <canvas id="map" role="img" aria-label="แผนที่เส้นทางขนส่ง"></canvas>
@@ -16,9 +16,10 @@
 <div class="wrap" id="app"><p>กำลังโหลด…</p></div>
 <script type="module">
 import { db } from './js/db.js';
-import { MODES, MODE_ORDER, ROUTES, EVENTS, DESTS, RULES, LINES, ORDERS, CARGO, cardById } from './js/data.js';
+import { netBar, every } from './js/net.js';
+import { MODES, MODE_ORDER, ROUTES, EVENTS, DESTS, RULES, LINES, ORDERS, CARGO, cardById, useSet } from './js/data.js';
 import * as E from './js/engine.js';
-import { logo, mockBanner, esc, $, baht, num, fmtClock, secondsLeft, routeLegsText, modeCards, rulesLine, cargoText, revText, eventCards, rulesHTML, standings, game, weekCardIds, cardOutcomes, cargoIcon, CARGO_SHORT } from './js/common.js';
+import { logo, mockBanner, esc, $, baht, num, fmtClock, secondsLeft, routeLegsText, modeCards, rulesLine, cargoText, revText, eventCards, rulesHTML, standings, game, weekCardIds, cardOutcomes, cargoIcon, CARGO_SHORT, isPractice, roundOf, pracTag } from './js/common.js';
 import { Map3D, iconURL } from './js/map3d.js';
 import { resultTable, modeBar, kpiRow, summaryLine, SHIP_NOTE } from './js/report.js';
 import { flipCardHTML, confetti, awards, podiumHTML, awardsHTML } from './js/fx.js';
@@ -28,33 +29,62 @@ const code = (new URLSearchParams(location.search).get('room') || '').toUpperCas
 const teamId = new URLSearchParams(location.search).get('team') || localStorage.getItem('mmrush-team-' + code);
 if (!code || !teamId) location.href = 'index.html' + (code ? '?room=' + code : '');
 
-const S = { room: null, team: null, teams: [], results: [], plans: [], submitted: false, sel: null, drafts: {}, dirty: new Set(), loadedWeek: null, lastPhase: null };
+const S = { room: null, team: null, teams: [], results: [], plans: [], submitted: false, sel: null, drafts: {}, dirty: new Set(), failed: new Map(), seq: 0, loadedWeek: null, lastPhase: null };
 
 const phone = matchMedia('(max-width:820px)');
 const map = new Map3D($('#map'));
 S.dn = phone.matches; S.rushOpen = true;
-let tt; const toast = (t) => { $('#toast').textContent = t; $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), 2600); };
+let tt; const toast = (t, ms = 2600) => { $('#toast').textContent = t; $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), ms); };
+
+netBar('เน็ตหลุด กำลังเชื่อมต่อใหม่… แผนที่ยังไม่บันทึกอยู่ในเครื่องนี้');
+
+// แผนที่ยังไม่บันทึก เก็บไว้ในเครื่อง รีเฟรชแล้วไม่หาย
+const LSK = 'mmrush-draft-' + teamId;
+const tagOf = (room) => roundOf(room) + ':' + room.week;
+function keepDrafts() {
+  if (!S.room) return;
+  try {
+    if (!S.dirty.size) localStorage.removeItem(LSK);
+    else localStorage.setItem(LSK, JSON.stringify({ tag: tagOf(S.room), drafts: Object.fromEntries([...S.dirty].filter(id => S.drafts[id]).map(id => [id, S.drafts[id]])) }));
+  } catch { /* เครื่องไม่ให้เก็บ ก็เล่นต่อได้ */ }
+}
+function restoreDrafts() {
+  try {
+    const k = JSON.parse(localStorage.getItem(LSK) || 'null');
+    if (k && k.tag === tagOf(S.room) && !S.submitted) for (const [id, d] of Object.entries(k.drafts)) { S.drafts[id] = d; S.dirty.add(id); }
+  } catch { /* ข้าม */ }
+}
 
 async function refresh(force = false) {
+  const seq = force ? ++S.seq : S.seq;
   try {
+    // ดึงให้ครบก่อน แล้วค่อยเปลี่ยนหน้าจอทีเดียว
     const room = await db.getRoom(code);
     if (!room) { $('#app').innerHTML = '<p class="err">ไม่พบห้องนี้</p>'; return; }
     const teams = await db.listTeams(code);
     const ids = teams.map(t => t.id);
-    const results = await db.listResults(ids);
-    const phaseChanged = !S.room || room.phase !== S.room.phase || room.week !== S.room.week || room.rush_released !== S.room.rush_released || rushKey(room) !== rushKey(S.room);
+    const rkey = [tagOf(room), room.phase].join(); // ผลเปลี่ยนเฉพาะตอนจบสัปดาห์ จึงไม่ต้องโหลดซ้ำทุกรอบ
+    const [results, subs, bids] = await Promise.all([force || rkey !== S.rkey ? db.listResults(ids) : S.results, db.listSubmissions([teamId], room.week), db.listBids(ids, room.week).catch(() => S.bids || [])]);
+    const load = force || !S.room || S.loadedWeek !== tagOf(room) || room.phase !== S.room.phase || rushKey(room) !== rushKey(S.room);
+    const plans = load ? await db.getPlans([teamId], room.week) : S.plans;
+    if (seq !== S.seq) return; // มีรอบใหม่กว่าจากการกดปุ่มแล้ว
+    useSet(game(room).set); S.rkey = rkey;
+    if (S.room && roundOf(room) !== roundOf(S.room)) { for (const k in FX) delete FX[k]; S.bidDraft = {}; S.sig = ''; S.back = null; map.dest = null; }
+    if (S.loadedWeek !== tagOf(room)) { S.dirty.clear(); S.failed.clear(); S.drafts = {}; }
+    const phaseChanged = !S.room || roundOf(room) !== roundOf(S.room) || room.phase !== S.room.phase || room.week !== S.room.week || room.rush_released !== S.room.rush_released || rushKey(room) !== rushKey(S.room);
     if (S.room && rushKey(room) !== rushKey(S.room)) S.rushOpen = true;
     if (S.room && room.week !== S.room.week) S.dn = phone.matches;
     S.room = room; S.teams = teams; S.results = results;
     S.team = teams.find(t => t.id === teamId);
     if (!S.team) { localStorage.removeItem('mmrush-team-' + code); location.href = 'index.html?room=' + code; return; }
-    const subs = await db.listSubmissions([teamId], room.week);
-    try { S.bids = await db.listBids(teams.map(t => t.id), room.week); } catch { S.bids = []; }
+    S.bids = bids;
     S.submitted = subs.length > 0;
-    if (force || phaseChanged || S.loadedWeek !== room.week) {
-      S.plans = await db.getPlans([teamId], room.week);
-      S.loadedWeek = room.week;
+    if (load || phaseChanged) {
+      const first = S.loadedWeek !== tagOf(room);
+      S.plans = plans;
+      S.loadedWeek = tagOf(room);
       buildDrafts();
+      if (first) { restoreDrafts(); if (S.dirty.size && room.phase === 'planning') toast('กู้แผนที่ยังไม่บันทึกกลับมาให้แล้ว'); }
       render();
     } else {
       renderHeaderOnly();
@@ -63,7 +93,13 @@ async function refresh(force = false) {
         if (sig !== S.sig) { S.sig = sig; render(); }
       }
     }
-  } catch (e) { console.error(e); }
+    // เน็ตกลับมาแล้ว: บันทึกงานที่กดไว้แต่ยังไม่เข้า
+    if (S.failed.size && room.phase === 'planning' && !S.submitted && !S.saving) {
+      const back = [];
+      for (const [id, snap] of [...S.failed]) { if (JSON.stringify(S.drafts[id]) !== snap) S.failed.delete(id); else if (await saveOrder(id, true)) back.push(id); }
+      if (back.length) { render(); toast(`เน็ตกลับมาแล้ว บันทึก ${back.join(', ')} ให้แล้ว`); }
+    }
+  } catch (e) { console.warn(e); }
 }
 
 function myResult(week) {
@@ -107,7 +143,7 @@ function buildDrafts() {
   S.drafts = {};
   for (const o of ordersNow()) {
     const all = S.plans.filter(p => p.order_id === o.id);
-    const rows = all.filter(p => p.slot > 0).sort((a, b) => a.slot - b.slot);
+    const rows = all.filter(p => p.slot > 0 && p.route_id).sort((a, b) => a.slot - b.slot);
     S.drafts[o.id] = keep[o.id] || {
       slots: [0, 1].map(i => rows[i] ? { route_id: rows[i].route_id, tons: rows[i].tons } : { route_id: null, tons: 0 }),
       split: rows.filter(r => r.slot > 0).length > 1,
@@ -143,7 +179,7 @@ function header() {
   return `<header class="top">
     <div class="grow">${logo('m')}</div>
     <div class="chip"><span class="dot" style="background:${S.team.color}"></span>${esc(S.team.name)}</div>
-    <div class="chip">${phaseTxt}</div>${timer}
+    ${pracTag(r)}<div class="chip">${phaseTxt}</div>${timer}
     <div class="chip">กำไรสะสม ${baht(cumulative(teamId))}</div>
     <div class="chip">อันดับ ${rankOf(teamId)} / ${S.teams.length}</div>
     <button class="chip" style="border:none;cursor:pointer" data-act="rules">กติกา</button>
@@ -163,6 +199,7 @@ function renderHeaderOnly() {
 }
 
 function render() {
+  keepDrafts();
   const r = S.room, plan = r.phase === 'planning';
   const keep = ['jobs', 'pb'].map(id => { const el = $('#' + id); return el && [id, el.scrollLeft, el.scrollTop, el.dataset.k]; }).filter(Boolean);
   document.body.className = plan ? 'plan' : 'scene';
@@ -229,7 +266,7 @@ function afterRender() {
 
 function lobbyView() {
   return `<section class="card pad" style="display:flex;flex-direction:column;gap:12px">
-    <div class="top"><h2 class="grow" style="font-size:22px">เข้าห้อง ${esc(code)} แล้ว · รออาจารย์เริ่มเกม</h2>
+    <div class="top"><h2 class="grow" style="font-size:22px">เข้าห้อง ${esc(code)} แล้ว · รออาจารย์เริ่ม${isPractice(S.room) ? 'รอบซ้อม' : 'เกม'}</h2>
       <div class="weeks" style="flex-wrap:wrap">${S.teams.map(t => `<span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${t.color};margin-right:6px"></span>${esc(t.name)}</span>`).join('')}</div></div>
     <p class="muted" style="margin:0">อ่านกติกาด้านล่างระหว่างรอ ระหว่างเล่นกดปุ่ม "กติกา" มุมบนเพื่อเปิดดูอีกครั้งได้</p>
     ${rulesHTML()}
@@ -273,7 +310,7 @@ function overCap() { const u = E.capacityUse(draftPlans()); return Object.entrie
 const RATE = (m) => m === 'road' ? `${MODES.road.rate} ฿/คัน/กม.` : m === 'ocean' ? `${MODES.ocean.rate} ฿/ตู้/กม.` : `${MODES[m].rate} ฿/ตัน/กม.`;
 function hud() {
   const r = S.room, left = secondsLeft(r);
-  return `<header id="hud"><div class="pill"><span class="badge" style="background:${S.team.color}"></span><span class="nm">${esc(S.team.name)}</span><small>อันดับ</small>${rankOf(teamId)}/${S.teams.length}</div>
+  return `<header id="hud"><div class="pill"><span class="badge" style="background:${S.team.color}"></span><span class="nm">${esc(S.team.name)}</span>${pracTag(r)}<small>อันดับ</small>${rankOf(teamId)}/${S.teams.length}</div>
     <div class="pill"><span class="coin"></span><span class="${cumulative(teamId) < 0 ? 'money-out' : ''}">${baht(cumulative(teamId))}</span></div>
     <div class="pill wkp"><small>สัปดาห์ ${r.week}</small><span class="wk">${Array.from({ length: RULES.weeks }, (_, i) => `<i class="${i + 1 < r.week ? 'd' : i + 1 === r.week ? 'n' : ''}"></i>`).join('')}</span><small>เริ่ม${E.dayLabel(E.weekStart(r.week))}</small></div><span class="sp"></span>
     <button class="pill bt" data-act="modes">การ์ดขนส่ง</button><button class="pill bt" data-act="rules">กติกา</button>
@@ -310,7 +347,7 @@ function planningView() {
       <div class="grid2"><label class="f">ค่าขนส่งที่ทีมคำนวณ (บาท)<input class="in" inputmode="numeric" data-f="ec" value="${esc(d.est_cost)}" placeholder="ลองคิดเลข" ${dis}></label>
         <label class="f">คาดว่าถึงวันที่<input class="in" inputmode="numeric" data-f="ed" value="${esc(d.est_day)}" placeholder="ไม่บังคับ" ${dis}></label></div>`;
     const go = !plannedTons(o.id) ? 'บันทึกว่าเลื่อนทั้งงาน' : S.drafts[o.id].decided && !S.dirty.has(o.id) ? 'บันทึกอีกครั้ง' : { road: 'บันทึกและออกรถ', rail: 'บันทึกและออกขบวน', air: 'บันทึกและขึ้นบิน' }[chosen[0]?.legs[0][0]] || 'บันทึกและออกเรือ';
-    foot = locked ? '' : `<button class="b go" data-act="save" ${rest < 0 ? 'disabled' : ''}>${go}</button>`;
+    foot = locked ? '' : `<button class="b go" data-act="save" ${rest < 0 || S.saving ? 'disabled' : ''}>${S.saving ? 'กำลังบันทึก…' : go}</button>`;
   }
   const doneCount = list.filter(x => S.drafts[x.id]?.decided && !S.dirty.has(x.id)).length, all = list.length > 0 && doneCount === list.length;
   foot += locked ? '<button class="b" data-act="unsubmit">ขอแก้แผน</button>' : `<button class="b send ${all ? 'all' : ''}" data-act="submit">ส่งแผนทั้งสัปดาห์ (${doneCount}/${list.length})</button>`;
@@ -332,7 +369,7 @@ function resultView(week) {
     <div class="small" style="font-weight:600">${summaryLine(data)}</div>
     <div class="evs">${eventCards(week, (data.events || []).map(e => e.id), data.events || [])}</div>
     ${modeBar(data)}${resultTable(data)}
-    <p class="small muted noprint">รออาจารย์เริ่มสัปดาห์ถัดไป</p>`;
+    <p class="small muted noprint">${week < RULES.weeks ? 'รออาจารย์เริ่มสัปดาห์ถัดไป' : isPractice(S.room) ? 'จบรอบซ้อมแล้ว รออาจารย์เริ่มรอบจริง' : 'รออาจารย์เปิดช่วงสรุป'}</p>`;
 }
 
 function endView() {
@@ -343,7 +380,7 @@ function endView() {
   const aw = awards(st).filter(a => a.team.id === teamId);
   return `<section class="card pad" style="display:flex;flex-direction:column;gap:14px">${podiumHTML(st)}</section>
     ${aw.length ? `<h2 style="font-size:20px">รางวัลที่ทีมเราได้</h2>${awardsHTML(aw, teamId)}` : ''}
-    <section class="card pad" style="text-align:center"><div class="small muted">ผลรวมทั้งเกม</div><h1 style="font-size:40px">อันดับ ${rank} จาก ${st.length}</h1><div class="h" style="font-size:28px">${baht(me.cumulative)}</div></section>
+    <section class="card pad" style="text-align:center"><div class="small muted">${isPractice(S.room) ? 'ผลรอบซ้อม · รอบจริงเริ่มนับใหม่จาก 0' : 'ผลรวมทั้งเกม'}</div><h1 style="font-size:40px">อันดับ ${rank} จาก ${st.length}</h1><div class="h" style="font-size:28px">${baht(me.cumulative)}</div></section>
     <section class="card tbl"><table class="t" style="min-width:480px"><thead><tr><th scope="col" style="width:25%">สัปดาห์</th><th scope="col" style="width:25%">กำไร</th><th scope="col" style="width:25%">กำไรสะสม</th><th scope="col" style="width:25%">ถึงตรงเวลา</th></tr></thead><tbody>${weeks}</tbody></table></section>
     ${me.weeks.map(w => `<h2 style="font-size:18px">สัปดาห์ ${w.week}</h2>${resultTable(w.data)}`).join('')}
     <div class="noprint"><button class="btn dark" onclick="window.print()">พิมพ์หรือบันทึกเป็น PDF ไว้นำเสนอ</button></div>`;
@@ -377,12 +414,12 @@ document.addEventListener('click', async e => {
   if (act === 'flipcard') {
     const btn = e.target.closest('button'); btn.disabled = true;
     const id = btn.dataset.card;
-    const room = await db.getRoom(code), f = game(room).flip;
-    const c = f && f.week === room.week && f.cards.find(x => x.id === id);
-    if (room.phase === 'reveal' && c && c.team_id === teamId && c.hit == null) {
+    try {
+      const room = await db.getRoom(code), f = game(room).flip;
+      const c = f && f.week === room.week && f.cards.find(x => x.id === id);
       // บันทึกผลเป็นแถวในตาราง bids (order_id = card:รหัส) เพื่อไม่ให้หลายทีมเขียนทับกัน
-      try { await db.addBid(teamId, room.week, 'card:' + id, Math.random() < cardById(id).prob ? 1 : 0); } catch (err) { console.warn(err); }
-    }
+      if (room.phase === 'reveal' && c && c.team_id === teamId && c.hit == null) await db.addBid(teamId, room.week, 'card:' + id, Math.random() < cardById(id).prob ? 1 : 0);
+    } catch (err) { btn.disabled = false; toast('เปิดการ์ดไม่สำเร็จ: ' + err.message + ' ลองกดอีกครั้ง', 5000); }
     await refresh(true); return;
   }
   if (act === 'bid') {
@@ -396,15 +433,18 @@ document.addEventListener('click', async e => {
     S.sig = ''; await refresh(true); return;
   }
   if (act === 'closerules') { $('#rulesdlg').close(); return; }
-  if (act === 'save') await saveOrder(S.sel);
+  if (act === 'save') { if (!S.saving) await saveOrder(S.sel); return; }
   if (act === 'submit') {
-    for (const id of [...S.dirty]) await saveOrder(id, true);
+    if (S.saving) return;
+    const bad = [];
+    for (const id of [...S.dirty]) if (!await saveOrder(id, true)) bad.push(id);
+    if (bad.length) { render(); toast(`ยังไม่ได้ส่งแผน เพราะ ${bad.join(', ')} บันทึกไม่เข้า ลองกดส่งอีกครั้ง`, 6000); return; }
     const list = ordersNow();
     const missing = list.filter(x => !S.drafts[x.id]?.decided);
     if (missing.length && !confirm(`ยังมี ${missing.length} งานที่ยังไม่ได้วางแผน ส่วนที่เหลือจะถูกเลื่อนไปสัปดาห์หน้า เสียค่าเก็บ ${RULES.holdingPerDay} ฿/ตัน/วัน และมีโอกาสโดนหักค่าจ้างเพราะส่งช้า ส่งแผนเลยไหม`)) return;
-    await db.submit(teamId, S.room.week); await refresh(true);
+    try { await db.submit(teamId, S.room.week); await refresh(true); } catch (err) { toast('ส่งแผนไม่สำเร็จ: ' + err.message + ' ลองกดอีกครั้ง', 6000); }
   }
-  if (act === 'unsubmit') { await db.unsubmit(teamId, S.room.week); await refresh(true); }
+  if (act === 'unsubmit') { try { await db.unsubmit(teamId, S.room.week); await refresh(true); } catch (err) { toast('ทำไม่สำเร็จ: ' + err.message + ' ลองกดอีกครั้ง', 6000); } }
 });
 
 document.addEventListener('input', e => {
@@ -415,7 +455,7 @@ document.addEventListener('input', e => {
   if (f === 't2') d.slots[1].tons = Math.max(0, parseInt(e.target.value) || 0);
   if (f === 'ec') d.est_cost = e.target.value.replace(/[^\d.]/g, '');
   if (f === 'ed') d.est_day = e.target.value.replace(/\D/g, '');
-  S.dirty.add(S.sel); S.justSaved = null;
+  S.dirty.add(S.sel); S.justSaved = null; keepDrafts();
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'capall') S.capOpen = e.target.open; }, true);
 document.addEventListener('change', e => {
@@ -428,28 +468,38 @@ document.addEventListener('change', e => {
 });
 
 async function saveOrder(id, quiet) {
-  const d = S.drafts[id]; if (!d) return;
-  const o = ordersNow().find(x => x.id === id);
-  if (plannedTons(id) > o.tons) { toast('ตันรวมเกินงานนี้ ลดตันลงก่อน'); return; }
+  const d = S.drafts[id], o = ordersNow().find(x => x.id === id); if (!d || !o) { S.dirty.delete(id); return true; }
+  if (plannedTons(id) > o.tons) { toast(`${id}: ตันรวมเกินงานนี้ ลดตันลงก่อน`); return false; }
+  const snap = JSON.stringify(d), tag = tagOf(S.room), week = S.room.week;
   const rows = [];
   const ec = d.est_cost === '' ? null : Number(d.est_cost), ed = d.est_day === '' ? null : parseInt(d.est_day);
   if (d.slots[0].route_id && d.slots[0].tons > 0) rows.push({ slot: 1, route_id: d.slots[0].route_id, tons: d.slots[0].tons, est_cost: ec, est_day: ed });
   if (d.split && d.slots[1].route_id && d.slots[1].tons > 0) rows.push({ slot: 2, route_id: d.slots[1].route_id, tons: d.slots[1].tons, est_cost: rows.length ? null : ec, est_day: rows.length ? null : ed });
-  rows.push({ slot: 0, route_id: null, tons: 0, est_cost: null, est_day: null }); // บันทึกว่าตัดสินใจแล้ว (ส่วนที่เหลือเลื่อน)
+  const sent = rows.length;
+  // slot 0 = ตัดสินใจแล้ว (ส่วนที่เหลือเลื่อน) และส่งครบทุก slot เพื่อทับแผนเก่า
+  for (const s of [0, 1, 2]) if (!rows.some(r => r.slot === s)) rows.push({ slot: s, route_id: null, tons: 0, est_cost: null, est_day: null });
+  S.saving = true; const btn = !quiet && $('[data-act=save]'); if (btn) { btn.disabled = true; btn.textContent = 'กำลังบันทึก…'; }
   try {
-    await db.savePlans(teamId, S.room.week, id, rows);
-    S.plans = S.plans.filter(p => p.order_id !== id).concat(rows.map(r => ({ ...r, order_id: id, team_id: teamId, week: S.room.week })));
-    d.decided = true;
-    S.dirty.delete(id);
+    await db.savePlans(teamId, week, id, rows);
+    S.saving = false; S.failed.delete(id);
+    if (tagOf(S.room) !== tag) return true; // ขึ้นสัปดาห์ใหม่ไปแล้ว
+    S.plans = S.plans.filter(p => p.order_id !== id).concat(rows.map(r => ({ ...r, order_id: id, team_id: teamId, week })));
+    if (JSON.stringify(d) === snap) S.dirty.delete(id); // แก้ต่อระหว่างบันทึก ให้ถือว่ายังไม่บันทึก
+    d.decided = true; keepDrafts();
     if (!quiet) {
       S.justSaved = id; S.dn = phone.matches; render();
-      if (rows.length > 1) { toast(`ออกเดินทางไป${DESTS[o.dest]} ${plannedTons(id)} ตัน`); map.run(); } else toast('บันทึกแล้ว งานนี้เลื่อนไปสัปดาห์หน้า');
+      if (sent) { toast(`ออกเดินทางไป${DESTS[o.dest]} ${plannedTons(id)} ตัน`); map.run(); } else toast('บันทึกแล้ว งานนี้เลื่อนไปสัปดาห์หน้า');
     }
-  } catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); }
+    return true;
+  } catch (e) {
+    S.saving = false; S.dirty.add(id); S.failed.set(id, JSON.stringify(S.drafts[id])); keepDrafts();
+    if (!quiet) { render(); toast(`${id} ยังบันทึกไม่เข้า: ${e.message} · แผนอยู่ในเครื่องแล้ว ระบบจะบันทึกให้เมื่อเน็ตกลับมา`, 6000); }
+    return false;
+  }
 }
 
 await refresh(true);
-setInterval(refresh, 2500);
+every(2500, () => refresh());
 setInterval(renderHeaderOnly, 1000);
 </script>
 </body>

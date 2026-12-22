@@ -69,7 +69,7 @@ export function rulesHTML() {
       <li>ทำ<b>กำไรสะสม</b>ให้มากที่สุดใน ${RULES.weeks} สัปดาห์</li>
       <li>ทุกงานเริ่มที่กรุงเทพฯ ไปปลายทางในไทย อาเซียน และจีน</li>
       <li>งานใหม่เข้ามาทุกวันจันทร์</li>
-      <li>สัปดาห์ 3–4 วันพุธมี<b>บอร์ดงานด่วน</b> เสนอค่าธรรมเนียมต่อตันได้งานละครั้ง ราคาต่ำสุดที่ไม่เกินเพดานชนะ ชนะได้หลายงาน</li></ul></div>
+      ${RULES.weeks < 3 ? '' : `<li>สัปดาห์ 3–4 วันพุธมี<b>บอร์ดงานด่วน</b> เสนอค่าธรรมเนียมต่อตันได้งานละครั้ง ราคาต่ำสุดที่ไม่เกินเพดานชนะ ชนะได้หลายงาน</li>`}</ul></div>
     <div class="rbox"><h3>เงินเข้า–ออก</h3><ul>
       <li class="money-in"><b>รายได้:</b> ค่าจ้างต่อตัน × ตันที่ส่ง ได้ทันทีเมื่อส่งออก</li>
       <li class="money-out"><b>ค่าขนส่ง:</b> ค่ารถ/ตู้/ตัน × กม. + ขนถ่าย ${RULES.transferCost} ฿/ตัน/จุด + ข้ามแดน ${RULES.borderCost} ฿/ตัน/ด่าน</li>
@@ -91,6 +91,10 @@ export function rulesHTML() {
 
 // สถานะเกมที่เก็บในห้อง (คอลัมน์ reveal): สำรับการ์ด ผู้เปิดการ์ด บอร์ดงานด่วน
 export const game = (room) => (room && room.reveal) || {};
+// set = โจทย์สุ่มของรอบซ้อม (ไม่มี = รอบจริง), round = เลขรอบ เพิ่มทุกครั้งที่ล้างผลเริ่มใหม่
+export const isPractice = (room) => !!game(room).set;
+export const roundOf = (room) => game(room).round || 0;
+export const pracTag = (room) => isPractice(room) ? '<span class="prac">รอบซ้อม</span>' : '';
 export const weekCardIds = (room, week) => (game(room).deck || {})[week] || [];
 // ผลการ์ดของสัปดาห์: รวมที่ทีมเปิด (แถว card:… ในตาราง bids) และที่อาจารย์เปิดแทน
 export function cardOutcomes(room, week, bids = []) {

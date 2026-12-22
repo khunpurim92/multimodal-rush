@@ -1,5 +1,6 @@
 // ชั้นข้อมูล: Supabase จริง หรือโหมดทดลองที่เก็บใน localStorage
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { makeFetch, isNetError, NET_MSG } from './net.js';
 
 export const MOCK = !SUPABASE_URL || !SUPABASE_ANON_KEY;
 
@@ -59,16 +60,18 @@ const mock = {
     const d = load();
     for (const r of rows) { d.results = d.results.filter(x => !(x.team_id === r.team_id && x.week === r.week)); d.results.push(r); }
     save(d);
-  }
+  },
+  async clearRound(teamIds) { const d = load(); for (const t of ['submissions', 'plans', 'bids', 'results']) d[t] = (d[t] || []).filter(x => !teamIds.includes(x.team_id)); save(d); }
 };
 
 // ---------- Supabase ----------
 let sb = null;
 function client() {
-  if (!sb) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  if (!sb) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, db: { retry: false }, global: { fetch: makeFetch() } });
   return sb;
 }
-function ok({ data, error }) { if (error) throw new Error(error.message); return data; }
+const say = (m) => isNetError(m) ? NET_MSG : m;
+function ok({ data, error }) { if (error) throw new Error(say(error.message)); return data; }
 
 const real = {
   async createRoom(pin) {
@@ -77,6 +80,7 @@ const real = {
       const code = makeCode();
       const { error } = await client().from('rooms').insert({ code, pin_hash });
       if (!error) return code;
+      if (error.code !== '23505') throw new Error('สร้างห้องไม่สำเร็จ: ' + say(error.message));
     }
     throw new Error('สร้างห้องไม่สำเร็จ ลองใหม่อีกครั้ง');
   },
@@ -85,14 +89,14 @@ const real = {
   async listTeams(code) { return ok(await client().from('teams').select('*').eq('room_code', code).order('created_at')); },
   async addTeam(code, name, color) {
     const { data, error } = await client().from('teams').insert({ room_code: code, name, color }).select().single();
-    if (error) throw new Error(error.code === '23505' ? 'ชื่อทีมนี้มีแล้วในห้อง' : error.message);
+    if (error) throw new Error(error.code === '23505' ? 'ชื่อทีมนี้มีแล้วในห้อง' : say(error.message));
     return data;
   },
   async getTeam(id) { return ok(await client().from('teams').select('*').eq('id', id).maybeSingle()); },
   async getPlans(teamIds, week) { if (!teamIds.length) return []; return ok(await client().from('plans').select('*').in('team_id', teamIds).eq('week', week)); },
   async savePlans(teamId, week, orderId, rows) {
-    ok(await client().from('plans').delete().eq('team_id', teamId).eq('week', week).eq('order_id', orderId));
-    if (rows.length) ok(await client().from('plans').insert(rows.map(r => ({ ...r, team_id: teamId, week, order_id: orderId }))));
+    // เขียนทับในคำขอเดียว แผนเก่าจึงไม่หายถ้าเน็ตหลุดกลางทาง (rows ต้องครบทุก slot)
+    ok(await client().from('plans').upsert(rows.map(r => ({ ...r, team_id: teamId, week, order_id: orderId }))));
   },
   async listSubmissions(teamIds, week) { if (!teamIds.length) return []; return ok(await client().from('submissions').select('*').in('team_id', teamIds).eq('week', week)); },
   async submit(teamId, week) { ok(await client().from('submissions').upsert({ team_id: teamId, week })); },
@@ -101,9 +105,18 @@ const real = {
   async listBids(teamIds, week) { if (!teamIds.length) return []; return ok(await client().from('bids').select('*').in('team_id', teamIds).eq('week', week)); },
   async addBid(teamId, week, orderId, price) {
     const { error } = await client().from('bids').insert({ team_id: teamId, week, order_id: orderId, price });
-    if (error) throw new Error(error.code === '23505' ? 'ทีมนี้เสนอราคางานนี้ไปแล้ว' : error.message);
+    if (!error) return;
+    // เน็ตหลุดหลังส่ง: เช็คก่อนว่าราคาเข้าไปแล้วหรือยัง
+    if (error.code === '23505' || isNetError(error.message)) {
+      const mine = ok(await client().from('bids').select('price').eq('team_id', teamId).eq('order_id', orderId).maybeSingle());
+      if (mine && Number(mine.price) === Number(price)) return;
+      if (mine) throw new Error('ทีมนี้เสนอราคางานนี้ไปแล้ว');
+    }
+    throw new Error(say(error.message));
   },
-  async saveResults(rows) { if (rows.length) ok(await client().from('results').upsert(rows)); }
+  async saveResults(rows) { if (rows.length) ok(await client().from('results').upsert(rows)); },
+  // ล้างผลของรอบซ้อม (ทีมยังอยู่ในห้อง)
+  async clearRound(teamIds) { if (teamIds.length) for (const t of ['submissions', 'plans', 'bids', 'results']) ok(await client().from(t).delete().in('team_id', teamIds)); }
 };
 
 export const db = MOCK ? mock : real;

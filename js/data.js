@@ -133,7 +133,7 @@ export const ROUTES = {
 };
 
 // tons: ตัน, due: ต้องถึงภายในวันที่ (นับวันต่อเนื่องทั้งเกม), revPerTon: ค่าจ้างที่ลูกค้าจ่ายต่อตัน, maxDays: เวลาเดินทางสูงสุดของของสด
-export const ORDERS = [
+export const BASE_ORDERS = [
   { id: 'A1', week: 1, dest: 'CM',  tons: 40,  cargo: 'general',    due: 5,  revPerTon: 2600 },
   { id: 'A2', week: 1, dest: 'KK',  tons: 60,  cargo: 'general',    due: 6,  revPerTon: 2000 },
   { id: 'A3', week: 1, dest: 'PK',  tons: 8,   cargo: 'perishable', due: 4,  revPerTon: 8000, maxDays: 3 },
@@ -157,6 +157,16 @@ export const ORDERS = [
   { id: 'D5', week: 4, dest: 'KM',  tons: 5,   cargo: 'highvalue',  due: 28, revPerTon: 46000, rush: true },
   { id: 'D6', week: 4, dest: 'SG',  tons: 10,  cargo: 'highvalue',  due: 32, revPerTon: 15000, rush: true }
 ];
+// โจทย์ที่ใช้อยู่: ปกติคือโจทย์หลัก ห้องที่เล่นรอบซ้อมใช้โจทย์สุ่มที่เก็บในห้อง
+export const ORDERS = [...BASE_ORDERS];
+const BASE_WEEKS = RULES.weeks;
+let setKey = '';
+export function useSet(set) {
+  const key = set ? JSON.stringify(set) : ''; if (key === setKey) return;
+  setKey = key; RULES.weeks = set ? set.weeks : BASE_WEEKS;
+  ORDERS.splice(0, ORDERS.length, ...(set ? set.orders : BASE_ORDERS));
+}
+
 
 // การ์ดเหตุการณ์
 // known: รู้ตั้งแต่เริ่มสัปดาห์ (เปลี่ยนตัวเลขให้ต้องคำนวณใหม่)

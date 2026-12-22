@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/vendor/supabase.js"></script>
 </head>
 <body>
 <main class="join">
@@ -31,7 +31,7 @@
 </main>
 <script type="module">
 import { db } from './js/db.js';
-import { logo, mockBanner, TEAM_COLORS, $ } from './js/common.js';
+import { logo, mockBanner, TEAM_COLORS, $, isPractice } from './js/common.js';
 import { HERO } from './js/hero.js';
 
 $('#hero').innerHTML = HERO;
@@ -58,7 +58,7 @@ $('#f').addEventListener('submit', async e => {
   try {
     const room = await db.getRoom(code);
     if (!room) throw new Error('ไม่พบห้องนี้ ตรวจรหัสห้องอีกครั้ง');
-    if (room.phase === 'ended') throw new Error('เกมในห้องนี้จบแล้ว');
+    if (room.phase === 'ended' && !isPractice(room)) throw new Error('เกมในห้องนี้จบแล้ว');
     // ชื่อทีมเดิม = กลับเข้าทีมเดิม (เช่น เปลี่ยนเครื่อง)
     const teams = await db.listTeams(code);
     let team = teams.find(t => t.name === name);

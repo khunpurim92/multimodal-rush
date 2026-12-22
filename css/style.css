@@ -314,3 +314,12 @@ body.scene .wrap{margin:0;width:100%;border-radius:0;min-height:100vh}
 #plan.dn~#allgo{display:block;position:fixed;left:12px;right:12px;bottom:152px;width:auto;z-index:2}#note{display:none}#toast{top:158px}#rush{top:58px;max-height:calc(100% - 70px)}#rushpill{top:auto;bottom:216px}}
 @media print{#map,#hud,#ctl{display:none!important}body,body.scene .wrap{background:#fff;box-shadow:none;margin:0;width:auto}body{overflow:visible}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.bidrow{opacity:1}}
+/* แถบเตือนเน็ตหลุด และป้ายรอบซ้อม */
+#net{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:20;background:#FFC93A;color:#1C2A44;border-radius:14px;padding:10px 18px;font:600 16px/1.35 Kanit,sans-serif;box-shadow:0 4px 0 #D19A12,0 10px 24px rgba(15,40,80,.3);max-width:calc(100vw - 24px);text-align:center;pointer-events:none}#net[hidden]{display:none}
+.prac{background:#8E44AD;color:#fff;border-radius:10px;padding:3px 10px;font:600 14px/1.4 Kanit,sans-serif;white-space:nowrap}
+.pick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pick .wide{grid-column:1/-1}.pick button{border:none;border-radius:14px;padding:10px 6px;background:#fff;color:#1C2A44;font:600 15px/1.35 Kanit,sans-serif;box-shadow:0 0 0 2px #E3E9F1,0 4px 0 #D2DCE8;cursor:pointer;min-height:48px}.pick button[aria-pressed=true]{box-shadow:0 0 0 3px #1D3F8F,0 4px 0 #1D3F8F;background:#EAF1FF}
+@media(max-width:820px){#net{bottom:auto;top:58px;font-size:14px;padding:7px 14px;width:max-content}#hud .prac{font-size:12px;padding:2px 6px}}
+@media print{#net{display:none}}
+#side .ft{display:flex;flex-direction:column;gap:10px}#side .ft .b{width:100%}
+@media(max-height:900px){.lobbyhero{display:none}}
+@media(max-width:820px){#hud .pill:has(.prac){position:relative}#hud .prac{position:absolute;left:4px;bottom:-9px;font-size:11px;padding:0 6px;border-radius:7px}}

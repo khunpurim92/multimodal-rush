@@ -207,7 +207,7 @@ export class Map3D {
     this.bind(); new ResizeObserver(() => this.size()).observe(cv); this.size();
   }
   // เปิดภาพเคลื่อนไหวเฉพาะตอนใช้งาน (ไม่กินแบตในหน้าอื่น)
-  play() { if (this.on) return; this.on = true; this.dirty = true; const loop = (t) => { if (!this.on) return; if (t - (this.lf || 0) > 24 || this.dirty) { this.lf = t; this.frame(t); } requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+  play() { if (this.on) return; this.on = true; this.dirty = true; const loop = (t) => { if (!this.on) return; if (t - (this.lf || 0) > 24 || this.dirty) { this.lf = t; try { this.frame(t); } catch (e) { console.error(e); this.dirty = true; this.last = -1e9; } } requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
   // ภาพฉากหลังนิ่ง
   backdrop() { this.on = false; this.dest = null; this.rep = null; this.sels = []; this.go = null; this.anim = null; this.tilt = this.tiltTo = 1; this.size(); if (!this.W) return; this.v = { x: 330, y: 760, s: Math.max(this.W / 520, this.H / 420) }; this.dirty = true; this.last = -1e9; this.frame(performance.now()); }
   size() {
@@ -223,7 +223,7 @@ export class Map3D {
   Y(y) { return (y - this.v.y) * this.v.s * this.P.q + this.H / 2; }
   setInset(i) { const ch = JSON.stringify(i) !== JSON.stringify(this.inset); this.inset = i; if (ch && (this.dest || this.rep)) this.fit(); }
   // sels = เส้นทางที่เลือก (แบ่งส่งได้ 2 เส้นทาง)
-  show(dest, sels) { const ch = dest !== this.dest || this.rep; const k = sels.join(); this.rep = null; if (!ch && k === this.sels.join()) return; const first = !this.dest; this.dest = dest; this.sels = sels; this.go = null; this.dirty = true; if (ch) this.fit(first); }
+  show(dest, sels) { const ch = dest !== this.dest || this.rep; const k = sels.join(); this.rep = null; if (!ch && k === this.sels.join()) return; const first = !this.dest; this.dest = dest; this.sels = sels; this.go = null; this.dirty = true; this.last = -1e9; if (ch) this.fit(first); }
   run(cb) { this.go = { t: performance.now(), cb }; }
   setTilt(on) { this.tiltTo = on ? 1 : 0; this.fit(); }
   shown() { return this.rep ? this.rep.routes : ROUTES[this.dest] || []; }
@@ -360,7 +360,7 @@ export class Map3D {
     const ships = items.filter(i => i.line.shipped && i.line.route_id).map(i => ({ ...i, r: findRoute(i.line.route_id) })).filter(i => i.r), start = weekStart(week);
     const routes = [...new Map(ships.map(s => [s.r.id, s.r])).values()], teams = [...new Set(ships.map(s => s.team))];
     const by = {}; ships.forEach(s => { s.lane = by[s.r.id + s.line.depart] = (by[s.r.id + s.line.depart] ?? -1) + 1; s.ti = teams.indexOf(s.team); });
-    this.dest = null; this.sels = []; this.go = null; this.rep = { ships, routes, start, end: Math.max(start + 6, ...ships.map(s => s.line.arrive)), day: start }; this.dirty = true; this.fit(true); this.play();
+    this.dest = null; this.sels = []; this.go = null; this.rep = { ships, routes, start, end: Math.max(start + 6, ...ships.map(s => s.line.arrive)), day: start }; this.dirty = true; this.last = -1e9; this.legs = []; this.fit(true); this.play();
     const t0 = performance.now(), me = this.rep; let done = false;
     const tick = () => { if (done || this.rep !== me) return; const p = this.still ? 1 : clamp((performance.now() - t0) / duration, 0, 1); me.day = start + p * (me.end - start + 1.2); day && day(me.day, me); if (p < 1) requestAnimationFrame(tick); else { done = true; onDone && onDone(); } };
     tick();
@@ -370,7 +370,7 @@ export class Map3D {
     const { ships, day } = this.rep, u = (this.u || .7) * 1.12, cache = {};
     ships.map(s => {
       const ws = cache[s.r.id] ||= this.legs.filter(l => l.r.id === s.r.id).map(l => ({ l, w: walker(l.ground.map(mv)) })), L = ws.reduce((a, x) => a + x.w.L, 0);
-      const f = (day - s.line.depart) / Math.max(.6, s.line.arrive - s.line.depart); if (f <= 0 || f >= 1) return null;
+      const f = (day - s.line.depart) / Math.max(.6, s.line.arrive - s.line.depart); if (f <= 0 || f >= 1 || !ws.length) return null;
       return { s, ws, d: clamp(f * L - s.lane * 46 * u * (1 - f), 0, L) };
     }).filter(Boolean).forEach(x => this.draw1(g, x.ws, x.d, u, x.s.color, P, mv, 3));
   }
