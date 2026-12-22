@@ -3,6 +3,7 @@
 export const RULES = {
   transferCost: 400,      // บาท/ตัน ต่อจุดขนถ่าย
   transferDays: 1,        // วัน ต่อจุดขนถ่าย (เส้นทางเครื่องบินไม่เสียวัน)
+  drayCost: 1500,         // บาท/คัน ต่อขา รถหัวท้ายรับส่งระหว่างลูกค้ากับสถานี ท่าเรือ หรือสนามบิน (ไม่นับโควตารถบริษัท)
   borderCost: 600,        // บาท/ตัน ต่อด่าน
   borderDays: 2,          // วัน ต่อด่าน
   latePct: { general: 0.08, heavy: 0.08, perishable: 0.12, highvalue: 0.20 }, // หักจากค่าจ้าง ต่อวันที่ช้า (สูงสุด 100%)
@@ -25,8 +26,9 @@ export const MODES = {
 // ที่ว่างต่อสัปดาห์แยกตามสาย (รถไฟเป็นตัน เรือข้ามประเทศเป็นตู้)
 export const LINES = {
   'rail:north': { name: 'รถไฟสายเหนือ', cap: 40, mode: 'rail' },
-  'rail:ne':    { name: 'รถไฟสายอีสาน–ลาว–จีน', cap: 60, mode: 'rail' },
+  'rail:ne':    { name: 'รถไฟสายอีสาน', cap: 60, mode: 'rail' },
   'rail:south': { name: 'รถไฟสายใต้', cap: 60, mode: 'rail' },
+  'rail:lcr':   { name: 'รถไฟลาว–จีน จากเวียงจันทน์', cap: 60, mode: 'rail', days: [0,1,2,3,4,5,6], daysText: 'ทุกวัน' },
   'ocean:china': { name: 'เรือสายจีน', cap: 8, mode: 'ocean' },
   'ocean:asean': { name: 'เรือสายอาเซียน', cap: 6, mode: 'ocean' }
 };
@@ -77,58 +79,61 @@ export const DESTS = {
   HAN: 'ฮานอย', SG: 'สิงคโปร์', KM: 'คุนหมิง', SH: 'เซี่ยงไฮ้', QD: 'ชิงเต่า'
 };
 
+// hubs: จุดเปลี่ยนโหมดหรือเปลี่ยนขบวนตามลำดับ (จำนวนเท่ากับ transfers) ว่าง = รถบรรทุกคันเดียวตลอดทาง
 // legs: [mode, km], transfers: จุดขนถ่าย, borders: ด่าน, path: เส้นบนแผนที่
 export const ROUTES = {
   CM: [
-    { id: 'CM-road', name: 'รถบรรทุก', legs: [['road', 690]], transfers: 0, borders: 0, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CM']] },
-    { id: 'CM-rail', name: 'รถไฟ', legs: [['rail', 750, 'north']], transfers: 2, borders: 0, path: [['BKK', 'AYT', 'LBR', 'PSL', 'UTD', 'DCH', 'LPG', 'CM']] },
-    { id: 'CM-air',  name: 'เครื่องบิน', legs: [['air', 600]], transfers: 2, borders: 0, path: 'air' }
+    { id: 'CM-road', name: 'รถบรรทุก', legs: [['road', 690]], transfers: 0, hubs: [], borders: 0, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CM']] },
+    { id: 'CM-rail', name: 'รถไฟ', legs: [['rail', 750, 'north']], transfers: 2, hubs: ['ลาดกระบัง', 'สถานีเชียงใหม่'], borders: 0, path: [['BKK', 'AYT', 'LBR', 'PSL', 'UTD', 'DCH', 'LPG', 'CM']] },
+    { id: 'CM-air',  name: 'เครื่องบิน', legs: [['air', 600]], transfers: 2, hubs: ['สุวรรณภูมิ', 'สนามบินเชียงใหม่'], borders: 0, path: 'air' }
   ],
   KK: [
-    { id: 'KK-road', name: 'รถบรรทุก', legs: [['road', 445]], transfers: 0, borders: 0, path: [['BKK', 'SRB', 'KR', 'KK']] },
-    { id: 'KK-rail', name: 'รถไฟ', legs: [['rail', 450, 'ne']], transfers: 2, borders: 0, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK']] }
+    { id: 'KK-road', name: 'รถบรรทุก', legs: [['road', 445]], transfers: 0, hubs: [], borders: 0, path: [['BKK', 'SRB', 'KR', 'KK']] },
+    { id: 'KK-rail', name: 'รถไฟ', legs: [['rail', 450, 'ne']], transfers: 2, hubs: ['ลาดกระบัง', 'สถานีขอนแก่น'], borders: 0, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK']] }
   ],
   HY: [
-    { id: 'HY-road',    name: 'รถบรรทุก', legs: [['road', 930]], transfers: 0, borders: 0, path: [['BKK', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY']] },
-    { id: 'HY-rail',    name: 'รถไฟ', legs: [['rail', 945, 'south']], transfers: 2, borders: 0, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY']] },
-    { id: 'HY-coastal', name: 'เรือชายฝั่งผ่านสงขลา', legs: [['coastal', 900]], transfers: 2, borders: 0, path: [['LCB', 'G1', 'C1', 'C2', 'C3', 'SK']] },
-    { id: 'HY-air',     name: 'เครื่องบิน', legs: [['air', 800]], transfers: 2, borders: 0, path: 'air' }
+    { id: 'HY-road',    name: 'รถบรรทุก', legs: [['road', 930]], transfers: 0, hubs: [], borders: 0, path: [['BKK', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY']] },
+    { id: 'HY-rail',    name: 'รถไฟ', legs: [['rail', 945, 'south']], transfers: 2, hubs: ['ลาดกระบัง', 'ชุมทางหาดใหญ่'], borders: 0, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY']] },
+    { id: 'HY-coastal', name: 'เรือชายฝั่งผ่านสงขลา', legs: [['coastal', 900]], transfers: 2, hubs: ['แหลมฉบัง', 'ท่าเรือสงขลา'], borders: 0, path: [['LCB', 'G1', 'C1', 'C2', 'C3', 'SK']] },
+    { id: 'HY-air',     name: 'เครื่องบิน', legs: [['air', 800]], transfers: 2, hubs: ['สุวรรณภูมิ', 'สนามบินหาดใหญ่'], borders: 0, path: 'air' }
   ],
   PK: [
-    { id: 'PK-road', name: 'รถบรรทุก', legs: [['road', 860]], transfers: 0, borders: 0, path: [['BKK', 'PBI', 'HH', 'CP', 'RN', 'TKP', 'PNG', 'PK']] },
-    { id: 'PK-rail', name: 'รถไฟถึงสุราษฎร์ฯ แล้วต่อรถบรรทุก', legs: [['rail', 650, 'south'], ['road', 290]], transfers: 2, borders: 0, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR'], ['SR', 'PNG', 'PK']] },
-    { id: 'PK-air',  name: 'เครื่องบิน', legs: [['air', 700]], transfers: 2, borders: 0, path: 'air' }
+    { id: 'PK-road', name: 'รถบรรทุก', legs: [['road', 860]], transfers: 0, hubs: [], borders: 0, path: [['BKK', 'PBI', 'HH', 'CP', 'RN', 'TKP', 'PNG', 'PK']] },
+    { id: 'PK-rail', name: 'รถไฟถึงสุราษฎร์ฯ แล้วต่อรถบรรทุก', legs: [['rail', 650, 'south'], ['road', 290]], transfers: 2, hubs: ['ลาดกระบัง', 'สุราษฎร์ธานี'], borders: 0, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR'], ['SR', 'PNG', 'PK']] },
+    { id: 'PK-air',  name: 'เครื่องบิน', legs: [['air', 700]], transfers: 2, hubs: ['สุวรรณภูมิ', 'สนามบินภูเก็ต'], borders: 0, path: 'air' }
   ],
   VTE: [
-    { id: 'VTE-road', name: 'รถบรรทุกข้ามสะพานมิตรภาพ', legs: [['road', 640]], transfers: 0, borders: 1, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE']] },
-    { id: 'VTE-rail', name: 'รถไฟผ่านหนองคาย', legs: [['rail', 630, 'ne']], transfers: 2, borders: 1, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE']] }
+    { id: 'VTE-road', name: 'รถบรรทุกข้ามสะพานมิตรภาพ', legs: [['road', 640]], transfers: 0, hubs: [], borders: 1, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE']] },
+    { id: 'VTE-rail', name: 'รถไฟผ่านหนองคาย', legs: [['rail', 630, 'ne']], transfers: 2, hubs: ['ลาดกระบัง', 'สถานีเวียงจันทน์'], borders: 1, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE']] }
   ],
   HAN: [
-    { id: 'HAN-road', name: 'รถบรรทุกผ่านลาว', legs: [['road', 1500]], transfers: 0, borders: 2, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE', 'LS', 'VINH', 'HAN']] },
-    { id: 'HAN-sea',  name: 'เรือไปไฮฟอง แล้วต่อรถบรรทุก', legs: [['ocean', 2700, 'asean'], ['road', 120]], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'V1', 'V2', 'V3', 'HP'], ['HP', 'HAN']] }
+    { id: 'HAN-road', name: 'รถบรรทุกผ่านลาว', legs: [['road', 1500]], transfers: 0, hubs: [], borders: 2, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE', 'LS', 'VINH', 'HAN']] },
+    { id: 'HAN-sea',  name: 'เรือไปไฮฟอง แล้วต่อรถบรรทุก', legs: [['ocean', 2700, 'asean'], ['road', 120]], transfers: 2, hubs: ['แหลมฉบัง', 'ท่าเรือไฮฟอง'], borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'V1', 'V2', 'V3', 'HP'], ['HP', 'HAN']] }
   ],
   SG: [
-    { id: 'SG-road', name: 'รถบรรทุกผ่านมาเลเซีย', legs: [['road', 1880]], transfers: 0, borders: 2, path: [['BKK', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY', 'SDO', 'AST', 'BW', 'KL', 'JB', 'SG']] },
-    { id: 'SG-rail', name: 'รถไฟผ่านปาดังเบซาร์', legs: [['rail', 1950, 'south']], transfers: 2, borders: 2, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY', 'PB', 'AST', 'BW', 'KL', 'JB', 'SG']] },
-    { id: 'SG-sea',  name: 'เรือจากแหลมฉบัง', legs: [['ocean', 1500, 'asean']], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'M1', 'M2', 'M3', 'SG']] },
-    { id: 'SG-air',  name: 'เครื่องบิน', legs: [['air', 1400]], transfers: 2, borders: 1, path: 'air' }
+    { id: 'SG-road', name: 'รถบรรทุกผ่านมาเลเซีย', legs: [['road', 1880]], transfers: 0, hubs: [], borders: 2, path: [['BKK', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY', 'SDO', 'AST', 'BW', 'KL', 'JB', 'SG']] },
+    { id: 'SG-rail', name: 'รถไฟผ่านปาดังเบซาร์', legs: [['rail', 1950, 'south']], transfers: 2, hubs: ['ลาดกระบัง', 'สถานีสิงคโปร์'], borders: 2, path: [['BKK', 'NPT', 'RBR', 'PBI', 'HH', 'CP', 'SR', 'TSO', 'PL', 'HY', 'PB', 'AST', 'BW', 'KL', 'JB', 'SG']] },
+    { id: 'SG-sea',  name: 'เรือจากแหลมฉบัง', legs: [['ocean', 1500, 'asean']], transfers: 2, hubs: ['แหลมฉบัง', 'ท่าเรือสิงคโปร์'], borders: 1, path: [['LCB', 'G1', 'G2', 'M1', 'M2', 'M3', 'SG']] },
+    { id: 'SG-air',  name: 'เครื่องบิน', legs: [['air', 1400]], transfers: 2, hubs: ['สุวรรณภูมิ', 'สนามบินสิงคโปร์'], borders: 1, path: 'air' }
   ],
   KM: [
-    { id: 'KM-road', name: 'รถบรรทุกเส้นทาง R3A', legs: [['road', 1880]], transfers: 0, borders: 2, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM']] },
-    { id: 'KM-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 1680, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM']] },
-    { id: 'KM-air',  name: 'เครื่องบิน', legs: [['air', 1600]], transfers: 2, borders: 1, path: 'air' }
+    { id: 'KM-road', name: 'รถบรรทุกเส้นทาง R3A', legs: [['road', 1880]], transfers: 0, hubs: [], borders: 2, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM']] },
+    { id: 'KM-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 1680, 'ne']], transfers: 3, hubs: ['ลาดกระบัง', 'เวียงจันทน์ (เปลี่ยนขบวน)', 'สถานีคุนหมิง'], borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM']] },
+    { id: 'KM-mix', name: 'รถบรรทุก + รถไฟลาว–จีน', legs: [['road', 640], ['rail', 1035, 'lcr']], transfers: 2, hubs: ['เวียงจันทน์', 'สถานีคุนหมิง'], borders: 2, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE'], ['VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM']] },
+    { id: 'KM-air',  name: 'เครื่องบิน', legs: [['air', 1600]], transfers: 2, hubs: ['สุวรรณภูมิ', 'สนามบินคุนหมิง'], borders: 1, path: 'air' }
   ],
   SH: [
-    { id: 'SH-sea',  name: 'เรือตรงจากแหลมฉบัง', legs: [['ocean', 4100, 'china']], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SH']] },
-    { id: 'SH-road', name: 'รถบรรทุกผ่านลาว–จีน', legs: [['road', 3880]], transfers: 0, borders: 2, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
-    { id: 'SH-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 3700, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
-    { id: 'SH-air',  name: 'เครื่องบินจากสุวรรณภูมิ', legs: [['air', 2900]], transfers: 2, borders: 1, path: 'air' }
+    { id: 'SH-sea',  name: 'เรือตรงจากแหลมฉบัง', legs: [['ocean', 4100, 'china']], transfers: 2, hubs: ['แหลมฉบัง', 'ท่าเรือเซี่ยงไฮ้'], borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SH']] },
+    { id: 'SH-road', name: 'รถบรรทุกผ่านลาว–จีน', legs: [['road', 3880]], transfers: 0, hubs: [], borders: 2, path: [['BKK', 'NSW', 'TAK', 'LPG', 'CR', 'CK', 'LNT', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
+    { id: 'SH-rail', name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 3700, 'ne']], transfers: 3, hubs: ['ลาดกระบัง', 'เวียงจันทน์ (เปลี่ยนขบวน)', 'สถานีเซี่ยงไฮ้'], borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
+    { id: 'SH-mix', name: 'รถบรรทุก + รถไฟลาว–จีน', legs: [['road', 640], ['rail', 3335, 'lcr']], transfers: 2, hubs: ['เวียงจันทน์', 'สถานีเซี่ยงไฮ้'], borders: 2, path: [['BKK', 'SRB', 'KR', 'KK', 'UD', 'NK', 'VTE'], ['VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'NC', 'HZ', 'SH']] },
+    { id: 'SH-air',  name: 'เครื่องบินจากสุวรรณภูมิ', legs: [['air', 2900]], transfers: 2, hubs: ['สุวรรณภูมิ', 'สนามบินเซี่ยงไฮ้'], borders: 1, path: 'air' }
   ],
   QD: [
-    { id: 'QD-sea',     name: 'เรือตรงจากแหลมฉบัง', legs: [['ocean', 5000, 'china']], transfers: 2, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'Q1', 'Q2', 'QD']] },
-    { id: 'QD-searail', name: 'เรือถึงเซี่ยงไฮ้ แล้วต่อรถไฟจีน', legs: [['ocean', 4100, 'china'], ['rail', 700, 'cn']], transfers: 3, borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SH'], ['SH', 'YZ', 'LYG', 'QD']] },
-    { id: 'QD-rail',    name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 4300, 'ne']], transfers: 3, borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'WH', 'ZZ', 'JN', 'QD']] },
-    { id: 'QD-air',     name: 'เครื่องบิน', legs: [['air', 3300]], transfers: 2, borders: 1, path: 'air' }
+    { id: 'QD-sea',     name: 'เรือจากแหลมฉบัง แวะหลายท่า', legs: [['ocean', 6500, 'china']], transfers: 2, hubs: ['แหลมฉบัง', 'ท่าเรือชิงเต่า'], borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'Q1', 'Q2', 'QD']] },
+    { id: 'QD-searail', name: 'เรือถึงเซี่ยงไฮ้ แล้วต่อรถไฟจีน', legs: [['ocean', 4100, 'china'], ['rail', 700, 'cn']], transfers: 3, hubs: ['แหลมฉบัง', 'ท่าเรือเซี่ยงไฮ้', 'สถานีชิงเต่า'], borders: 1, path: [['LCB', 'G1', 'G2', 'G3', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SH'], ['SH', 'YZ', 'LYG', 'QD']] },
+    { id: 'QD-rail',    name: 'รถไฟไทย–ลาว–จีน', legs: [['rail', 4300, 'ne']], transfers: 3, hubs: ['ลาดกระบัง', 'เวียงจันทน์ (เปลี่ยนขบวน)', 'สถานีชิงเต่า'], borders: 2, path: [['BKK', 'AYT', 'KKO', 'KR', 'BYI', 'KK', 'UD', 'NK', 'VTE', 'VV', 'LPB', 'BT', 'JH', 'PU', 'KM', 'GY', 'CS', 'WH', 'ZZ', 'JN', 'QD']] },
+    { id: 'QD-air',     name: 'เครื่องบิน', legs: [['air', 3300]], transfers: 2, hubs: ['สุวรรณภูมิ', 'สนามบินชิงเต่า'], borders: 1, path: 'air' }
   ]
 };
 
@@ -145,13 +150,13 @@ export const BASE_ORDERS = [
   { id: 'B4', week: 2, dest: 'KK',  tons: 25,  cargo: 'perishable', due: 10, revPerTon: 4000, maxDays: 2 },
   { id: 'B5', week: 2, dest: 'HY',  tons: 40,  cargo: 'general',    due: 14, revPerTon: 4000 },
   { id: 'C1', week: 3, dest: 'SH',  tons: 120, cargo: 'general',    due: 31, revPerTon: 4800 },
-  { id: 'C2', week: 3, dest: 'KM',  tons: 40,  cargo: 'perishable', due: 22, revPerTon: 8600, maxDays: 8 },
+  { id: 'C2', week: 3, dest: 'KM',  tons: 40,  cargo: 'perishable', due: 25, revPerTon: 8600, maxDays: 10 },
   { id: 'C3', week: 3, dest: 'QD',  tons: 60,  cargo: 'heavy',      due: 33, revPerTon: 6300 },
-  { id: 'C4', week: 3, dest: 'PK',  tons: 15,  cargo: 'general',    due: 19, revPerTon: 4600 },
+  { id: 'C4', week: 3, dest: 'PK',  tons: 15,  cargo: 'general',    due: 21, revPerTon: 4600 },
   { id: 'C5', week: 3, dest: 'SH',  tons: 2,   cargo: 'highvalue',  due: 21, revPerTon: 69000, rush: true },
   { id: 'C6', week: 3, dest: 'HY',  tons: 20,  cargo: 'general',    due: 21, revPerTon: 6000,  rush: true },
   { id: 'D1', week: 4, dest: 'QD',  tons: 100, cargo: 'general',    due: 40, revPerTon: 5200 },
-  { id: 'D2', week: 4, dest: 'SH',  tons: 30,  cargo: 'perishable', due: 40, revPerTon: 17200, maxDays: 16 },
+  { id: 'D2', week: 4, dest: 'SH',  tons: 30,  cargo: 'perishable', due: 39, revPerTon: 17200, maxDays: 16 },
   { id: 'D3', week: 4, dest: 'HAN', tons: 20,  cargo: 'general',    due: 33, revPerTon: 6900 },
   { id: 'D4', week: 4, dest: 'SG',  tons: 50,  cargo: 'general',    due: 33, revPerTon: 5200 },
   { id: 'D5', week: 4, dest: 'KM',  tons: 5,   cargo: 'highvalue',  due: 28, revPerTon: 46000, rush: true },

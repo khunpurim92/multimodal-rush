@@ -45,15 +45,17 @@ export function makePractice(weeks, rand = Math.random) {
   // ทั้งสัปดาห์ต้องส่งทันทุกงานได้จริงภายใต้ที่ว่าง มีกำไร และใช้รถบรรทุกล้วนไม่ใช่คำตอบที่ดีที่สุด
   function playable(week, orders) {
     const list = orders.map(o => ({ ...o, backlog: false })), rts = list.map(o => ROUTES[o.dest].filter(r => !E.routeBlockReason(r, o)));
-    const total = rts.reduce((a, r) => a * r.length, 1); let best = null, clean = false;
+    const total = rts.reduce((a, r) => a * r.length, 1); let best = null, bestIds = [], clean = false;
     const score = (ids) => E.computeWeek({ week, orders: list, plans: list.map((o, i) => ({ order_id: o.id, slot: 1, route_id: ids[i], tons: o.tons })), isLastWeek: false });
     for (let n = 0; n < total; n++) {
       let k = n; const ids = rts.map(r => { const x = r[k % r.length].id; k = Math.floor(k / r.length); return x; }), res = score(ids);
-      if (!best || res.total > best.total) best = res;
+      if (!best || res.total > best.total) { best = res; bestIds = ids; }
       if (res.total > 0 && res.onTime === list.length) clean = true;
     }
     const road = score(rts.map(r => (r.find(x => x.legs.every(l => l[0] === 'road')) || r[0]).id));
-    return clean && best.total > best.revenue * .15 && road.total < best.total * .9 && road.total > -best.revenue * 1.5;
+    // สัปดาห์ท้ายๆ คำตอบที่ดีต้องใช้การต่อโหมดเป็นหลัก
+    const multi = bestIds.filter(id => E.isMulti(E.findRoute(id))).length;
+    return clean && multi >= (week < 3 ? 1 : 3) && best.total > best.revenue * .15 && road.total < best.total * .9 && road.total > -best.revenue * 1.5;
   }
   const out = [];
   for (let w = 1; w <= weeks; w++) {

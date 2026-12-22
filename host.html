@@ -22,7 +22,7 @@ import { ORDERS, EVENTS, DESTS, RULES, cardById, CARGO, useSet } from './js/data
 import * as E from './js/engine.js';
 import { logo, mockBanner, esc, $, baht, fmtClock, secondsLeft, standings, eventCards, rulesHTML, game, weekCardIds, cardOutcomes, isPractice, roundOf, pracTag } from './js/common.js';
 import { HERO_WIDE } from './js/hero.js';
-import { resultTable, modeBar, kpiRow, estCheck, summaryLine, SHIP_NOTE } from './js/report.js';
+import { mixBar, mixTable, resultTable, modeBar, kpiRow, estCheck, summaryLine, SHIP_NOTE } from './js/report.js';
 import { Map3D } from './js/map3d.js';
 import { raceHTML, runRace, wheelHTML, runWheel, flipCardHTML, confetti, awards, podiumHTML, awardsHTML, pickRevealTeams, bidRevealHTML } from './js/fx.js';
 
@@ -354,7 +354,9 @@ function debrief() {
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${card(best, 1)}${st.length > 1 ? card(worst, st.length) : ''}</div>
     ${st.length > 1 ? `<h2 style="font-size:20px">งานที่สองทีมต่างกันมากที่สุด</h2>
     <section class="card tbl"><table class="t"><thead><tr><th scope="col" style="width:20%">งาน</th><th scope="col" style="width:32%">${esc(best.name)}</th><th scope="col" style="width:32%">${esc(worst.name)}</th><th scope="col" style="width:16%">ส่วนต่าง</th></tr></thead><tbody>${rows}</tbody></table></section>` : ''}
+    <h2 style="font-size:20px">รถล้วนกับต่อโหมด ทีมไหนใช้อย่างไร</h2>${mixTable(st)}
     <div class="event"><b class="h" style="font-size:17px">ประเด็นให้ทีมเล่าตอนนำเสนอ</b>
+      <div>งานไหนที่ต่อโหมดคุ้มกว่ารถล้วน งานไหนไม่คุ้ม เพราะระยะทาง ค่าขนถ่าย หรือรอบออก</div>
       <div>ทีมที่กำไรสูงสุดยอมจ่ายแพงเพื่อส่งให้ทัน หรือยอมส่งช้าตรงไหน และคิดอย่างไรว่าคุ้ม</div>
       <div>เมื่อเรือหรือรถบริษัทไม่พอ แต่ละทีมเลือกว่างานไหนได้ก่อนอย่างไร และรับมือการ์ดพยากรณ์อย่างไร</div></div>
     <section class="card pad lb"><div class="top"><h2 class="grow" style="font-size:20px">อันดับสุดท้าย</h2><span class="small muted">กดที่ทีมเพื่อดูรายละเอียดรายสัปดาห์</span></div>${board(false)}</section>
@@ -390,6 +392,7 @@ function renderTeam() {
     const rows = weeks.map(w => `<tr><th scope="row">สัปดาห์ ${w.week}</th><td class="money-in">+${baht(w.data.revenue)}</td><td class="money-out">${baht(-w.data.cost)}</td><td class="money-out">${baht(-(w.data.penalty + w.data.holding))}</td><td class="${w.week_cost < 0 ? 'money-out' : 'money-in'}" style="font-weight:700">${baht(w.week_cost)}</td><td>${baht(w.cumulative)}</td><td>${w.data.onTime} จาก ${w.data.orderCount}</td></tr>`).join('');
     body = `${kpiRow(tot, 'รวมทั้งเกม')}
       <section class="card pad"><h3 style="font-size:17px;margin-bottom:8px">กำไรรายสัปดาห์</h3><div class="wbars">${bars}</div></section>
+      ${mixBar(weeks.map(w => w.data))}
       <div class="small" style="font-weight:600">ทีมคำนวณค่าขนส่งเอง ${ec.tried} จาก ${ec.shipped} เที่ยว · ถูกต้อง ${ec.ok} เที่ยว</div>
       <section class="card tbl"><table class="t" style="min-width:720px"><thead><tr><th scope="col">สัปดาห์</th><th scope="col">ค่าจ้าง</th><th scope="col">ค่าขนส่ง</th><th scope="col">ค่าปรับ/ค่าเก็บ</th><th scope="col">กำไร</th><th scope="col">กำไรสะสม</th><th scope="col">ถึงตรงเวลา</th></tr></thead><tbody>${rows}</tbody></table></section>`;
   } else {
@@ -400,7 +403,7 @@ function renderTeam() {
         <div class="small muted">${SHIP_NOTE}</div>
         <div class="small" style="font-weight:600">${summaryLine(w.data)} · ทีมคำนวณค่าขนส่งเอง ${ec.tried} จาก ${ec.shipped} เที่ยว ถูกต้อง ${ec.ok} เที่ยว</div>
         ${(w.data.events || []).length ? `<div class="small">การ์ดพยากรณ์สัปดาห์นี้: ${(w.data.events || []).map(e => `${esc(cardById(e.id)?.title || e.id)} <b>${e.hit ? 'เกิดขึ้นจริง' : 'ไม่เกิด'}</b>`).join(' · ')}</div>` : ''}
-        ${modeBar(w.data)}${resultTable(w.data)}`;
+        ${modeBar(w.data)}${mixBar([w.data])}${resultTable(w.data)}`;
     }
   }
   const prev = st[(i - 1 + st.length) % st.length], next = st[(i + 1) % st.length];

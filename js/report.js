@@ -57,3 +57,25 @@ export function summaryLine(data) {
 }
 
 export const SHIP_NOTE = 'ค่าจ้างได้ทันทีเมื่อส่งของออก แม้ยังเดินทางไม่ถึง ถ้าคาดว่าถึงช้า ระบบหักค่าปรับไว้แล้วในสัปดาห์นั้น';
+
+// ---------- ใช้รถล้วนหรือต่อโหมด ----------
+export function mixStats(list) {
+  const o = { road: { tons: 0, profit: 0, trips: 0 }, multi: { tons: 0, profit: 0, trips: 0 } };
+  for (const d of list) for (const l of d.lines) {
+    const r = l.shipped && E.findRoute(l.route_id); if (!r) continue;
+    const k = o[E.isMulti(r) ? 'multi' : 'road']; k.tons += l.tons; k.profit += l.profit; k.trips++;
+  }
+  return o;
+}
+const perTon = (x) => x.tons ? `${baht(x.profit / x.tons)}/ตัน` : '–';
+export function mixBar(list, title = 'รถล้วนหรือต่อโหมด') {
+  const m = mixStats(list), all = m.road.tons + m.multi.tons; if (!all) return '';
+  return `<section class="card pad" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:18px">${title}</h2>
+    <div class="stack">${m.road.tons ? `<i style="flex:${m.road.tons};background:#D4351F"></i>` : ''}${m.multi.tons ? `<i style="flex:${m.multi.tons};background:#1D3F8F"></i>` : ''}</div>
+    <div class="legend"><span><i style="background:#D4351F"></i>รถล้วน ${m.road.tons} ตัน · กำไรเฉลี่ย ${perTon(m.road)}</span><span><i style="background:#1D3F8F"></i>ต่อโหมด ${m.multi.tons} ตัน · กำไรเฉลี่ย ${perTon(m.multi)}</span></div></section>`;
+}
+export function mixTable(st) {
+  const rows = st.map(t => { const m = mixStats(t.weeks.map(w => w.data)), all = m.road.tons + m.multi.tons;
+    return `<tr><th scope="row"><span class="sw" style="background:${t.color}"></span> ${esc(t.name)}</th><td>${all ? Math.round(m.multi.tons / all * 100) + '%' : '–'}</td><td>${m.road.tons} ตัน</td><td>${perTon(m.road)}</td><td>${m.multi.tons} ตัน</td><td>${perTon(m.multi)}</td><td style="font-weight:700" class="${t.cumulative < 0 ? 'money-out' : 'money-in'}">${baht(t.cumulative)}</td></tr>`; }).join('');
+  return `<section class="card tbl"><table class="t" style="min-width:760px"><thead><tr><th scope="col" style="width:22%">ทีม</th><th scope="col">สัดส่วนต่อโหมด</th><th scope="col">รถล้วน</th><th scope="col">กำไรต่อตัน</th><th scope="col">ต่อโหมด</th><th scope="col">กำไรต่อตัน</th><th scope="col">กำไรสะสม</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+}

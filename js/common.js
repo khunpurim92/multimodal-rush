@@ -1,5 +1,6 @@
 import { MODES, MODE_ORDER, NODES, ROUTES, RULES, CARGO, DESTS, EVENTS, LINES, cardById } from './data.js';
 import { MOCK } from './db.js';
+import * as E from './engine.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -35,16 +36,21 @@ export function secondsLeft(room) {
   return (new Date(room.deadline).getTime() - Date.now()) / 1000;
 }
 
+// ลำดับการต่อโหมดของเส้นทาง: รถ › ลาดกระบัง › ราง › …
+const STEP = { road: 'รถ', rail: 'ราง', coastal: 'เรือชายฝั่ง', ocean: 'เรือ', air: 'บิน' };
+export const chainHTML = (route) => `<span class="chain">${E.routeSteps(route).map((m, i) => `<i style="background:${MODES[m].color};color:${MODES[m].ink}">${STEP[m]}</i>${route.hubs[i] ? `<em>${esc(route.hubs[i])}</em>` : ''}`).join('')}</span>`;
+export const multiTag = (route) => E.isMulti(route) ? '<span class="mtag on">ต่อโหมด</span>' : '<span class="mtag">รถล้วน</span>';
+
 export function routeLegsText(route) {
   const parts = route.legs.map(([m, km]) => m === 'air' ? `บิน ${num(km)} กม.` : `${MODES[m].short} ${num(km)} กม.${MODES[m].unit === 'truck' ? ' (คิดต่อคัน)' : MODES[m].unit === 'container' ? ' (คิดต่อตู้)' : ''}`);
-  return `${parts.join(' + ')} · ขนถ่าย ${route.transfers} จุด · ข้ามแดน ${route.borders} ด่าน`;
+  return `${parts.join(' + ')} ${E.drayLegs(route) ? ` + รถหัวท้าย ${E.drayLegs(route)} ขา` : ''} · ขนถ่าย ${route.transfers} จุด · ข้ามแดน ${route.borders} ด่าน`;
 }
 
 export function modeCards() {
   return MODE_ORDER.map(k => {
     const m = MODES[k];
     const rate = m.unit === 'truck' ? `${m.rate} ฿/คัน/กม.` : m.unit === 'container' ? `${m.rate} ฿/ตู้/กม.` : `${m.rate} ฿/ตัน/กม.`;
-    const lineCaps = Object.values(LINES).filter(l => l.mode === k).map(l => `${l.name.replace(MODES[k].name, '').replace('รถไฟ', '').trim() || l.name} ${l.cap} ${m.unit === 'container' ? 'ตู้' : 'ตัน'}`);
+    const lineCaps = Object.values(LINES).filter(l => l.mode === k).map(l => `${l.name.replace(MODES[k].name, '').replace('รถไฟ', '').trim() || l.name} ${l.cap} ${m.unit === 'container' ? 'ตู้' : 'ตัน'}${l.daysText ? ` (ออก${l.daysText})` : ''}`);
     const cap = m.unit === 'truck' ? `รถบริษัท ${m.fleet} คัน` : lineCaps.length ? lineCaps.join('<br>') : m.cap == null ? 'ไม่จำกัด' : `${m.cap} ตัน`;
     return `<div class="mcard"><div class="mcard-top" style="background:${m.color};color:${m.ink}"><b>${m.name}</b><span>${m.short}</span></div>
       <div class="mcard-body">
@@ -72,7 +78,7 @@ export function rulesHTML() {
       ${RULES.weeks < 3 ? '' : `<li>สัปดาห์ 3–4 วันพุธมี<b>บอร์ดงานด่วน</b> เสนอค่าธรรมเนียมต่อตันได้งานละครั้ง ราคาต่ำสุดที่ไม่เกินเพดานชนะ ชนะได้หลายงาน</li>`}</ul></div>
     <div class="rbox"><h3>เงินเข้า–ออก</h3><ul>
       <li class="money-in"><b>รายได้:</b> ค่าจ้างต่อตัน × ตันที่ส่ง ได้ทันทีเมื่อส่งออก</li>
-      <li class="money-out"><b>ค่าขนส่ง:</b> ค่ารถ/ตู้/ตัน × กม. + ขนถ่าย ${RULES.transferCost} ฿/ตัน/จุด + ข้ามแดน ${RULES.borderCost} ฿/ตัน/ด่าน</li>
+      <li class="money-out"><b>ค่าขนส่ง:</b> ค่ารถ/ตู้/ตัน × กม. + รถหัวท้าย ${num(RULES.drayCost)} ฿/คัน/ขา + ขนถ่าย ${RULES.transferCost} ฿/ตัน/จุด + ข้ามแดน ${RULES.borderCost} ฿/ตัน/ด่าน</li>
       <li class="money-out"><b>ส่งช้า:</b> หักค่าจ้าง ${pct(RULES.latePct.general)} ต่อวัน (ของสด ${pct(RULES.latePct.perishable)}, มูลค่าสูง ${pct(RULES.latePct.highvalue)})</li>
       <li class="money-out"><b>เลื่อนไปสัปดาห์หน้า:</b> ค่าเก็บ ${RULES.holdingPerDay} ฿/ตัน/วัน และยังต้องส่งตามกำหนดเดิม</li>
       <li>ตัวอย่าง: เชียงใหม่ 40 ตันด้วยรถบรรทุก = 2 คัน × 700 กม. × ${rd.rate} = ${baht(ex)}</li></ul></div>
@@ -82,6 +88,10 @@ export function rulesHTML() {
       <li>ที่ว่างรถไฟและเรือแยกตามสาย ดูได้ในแผงวางแผน</li>
       <li>วันถึง = วันออก + วิ่ง + 1 วัน/จุดขนถ่าย + 2 วัน/ด่าน</li>
       <li>ของสดเดินทางเกินกำหนด = เสียหาย ไม่ได้ค่าจ้างและชดเชยอีก ${pct(RULES.spoilClaim)} · สินค้าหนักห้ามบิน</li></ul></div>
+    <div class="rbox"><h3>การต่อโหมด (multimodal)</h3><ul>
+      <li>รถไฟ เรือ และเครื่องบินไปไม่ถึงหน้าประตูลูกค้า ต้องมี<b>รถหัวท้าย</b>รับและส่ง คิด ${num(RULES.drayCost)} ฿/คัน/ขา (คันละ ${rd.unitTons} ตัน) ไม่นับโควตารถบริษัท</li>
+      <li>ทุกจุดที่เปลี่ยนโหมดเสียค่าขนถ่ายและเวลา แลกกับค่าขนส่งช่วงไกลที่ถูกลง ระยะยิ่งไกลยิ่งมีโอกาสคุ้ม แต่ต้องคำนวณ</li>
+      <li>"แบ่งส่ง 2 เส้นทาง" คือแยกของไปคนละทาง <b>ไม่ใช่</b>การต่อโหมด</li></ul></div>
     <div class="rbox"><h3>หนึ่งสัปดาห์เล่นอย่างไร</h3><ul>
       <li>เลือกงาน → ดูแผนที่ → เลือกเส้นทาง ใส่ตัน แล้วกด<b>บันทึก</b> (แบ่ง 2 เส้นทาง หรือเลื่อนบางส่วนได้)</li>
       <li>กด<b>ส่งแผนทั้งสัปดาห์</b>ก่อนหมดเวลา</li>

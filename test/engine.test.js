@@ -72,6 +72,12 @@ assert.ok(!line(r, 'C3'));
 const w3 = run(3, [{ order_id: 'C1', slot: 1, route_id: 'SH-sea', tons: 120 }]);
 assert.ok(E.teamOrdersForWeek(4, {}, w3).some(o => o.id === 'C3' && o.backlog));
 
+// การต่อโหมด: จุดเปลี่ยนเท่ากับ transfers รถหัวท้ายคิดต่อคันต่อขา ไม่กินโควตารถบริษัท
+for (const d in ROUTES) for (const rt of ROUTES[d]) { assert.equal(rt.hubs.length, rt.transfers, rt.id); assert.equal(E.routeSteps(rt).length, rt.hubs.length + 1, rt.id); if (rt.path !== 'air') assert.equal(rt.path.length, rt.legs.length, rt.id); }
+r = run(1, [{ order_id: 'A1', slot: 1, route_id: 'CM-rail', tons: 40 }]);
+assert.equal(line(r, 'A1').dray, 2 * 2 * 1500); assert.equal(line(r, 'A1').cost, 1.3 * 750 * 40 + 2 * 400 * 40 + 6000); assert.equal(r.trucks, 0);
+r = run(3, [{ order_id: 'C2', slot: 1, route_id: 'KM-mix', tons: 40 }]);
+assert.equal(line(r, 'C2').arrive, 25); assert.ok(!line(r, 'C2').spoiled && !line(r, 'C2').lateDays); assert.equal(line(r, 'C2').dray, 3000); assert.equal(line(r, 'C2').depart, 15);
 // ทุกเส้นทางคำนวณได้
 for (const d in ROUTES) for (const rt of ROUTES[d]) assert.ok(E.routeTransitDays(rt, 1) > 0);
 console.log('ผ่านทุกข้อ');

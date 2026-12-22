@@ -20,6 +20,19 @@ export function scheduleMode(route) {
   const leg = route.legs.find(l => l[0] !== 'road');
   return leg ? leg[0] : 'road';
 }
+const lineWithDays = (route) => { const m = scheduleMode(route), l = route.legs.find(x => x[0] === m); return LINES[l && legKey(l)]?.days ? LINES[legKey(l)] : MODES[m]; };
+export const daysTextOf = (route) => lineWithDays(route).daysText;
+// ---------- การต่อโหมด ----------
+export const isMulti = (route) => !!(route && route.hubs && route.hubs.length);
+// รถหัวท้าย: มีเมื่อขาแรกหรือขาสุดท้ายไม่ใช่รถบรรทุก
+export const drayLegs = (route) => (route.legs[0][0] !== 'road') + (route.legs.at(-1)[0] !== 'road');
+export const drayCost = (route, tons) => drayLegs(route) * units('road', tons) * RULES.drayCost;
+// ลำดับโหมดทุกขา ยาวกว่า hubs อยู่หนึ่งเสมอ
+export function routeSteps(route) {
+  const main = route.legs.map(l => l[0]), out = [...(main[0] !== 'road' ? ['road'] : []), ...main, ...(main.at(-1) !== 'road' ? ['road'] : [])];
+  while (out.length < route.hubs.length + 1) out.splice(out.indexOf('rail'), 0, 'rail'); // เปลี่ยนขบวนรถไฟ
+  return out;
+}
 // ที่ว่างของแต่ละช่วงทาง: key = 'rail:north' หรือ 'air' ฯลฯ, cap null = ไม่จำกัด
 export const legKey = (leg) => leg[2] ? leg[0] + ':' + leg[2] : leg[0];
 export const capOf = (key) => LINES[key] ? LINES[key].cap : (MODES[key] ? MODES[key].cap : null);
@@ -40,7 +53,7 @@ export function routeTransitDays(route, week, hits = []) {
 }
 
 export function departureDay(route, availableDay, week) {
-  const days = MODES[scheduleMode(route)].days;
+  const days = lineWithDays(route).days;
   for (let d = availableDay; d <= weekEnd(week); d++) if (days.includes(weekday(d))) return d;
   return null;
 }
@@ -200,7 +213,8 @@ export function computeWeek({ week, orders, plans, isLastWeek, events = [] }) {
     const revenue = orderRevenue(order, tons) + bonus;
     const spoiled = order.cargo === 'perishable' && order.maxDays != null && transit > order.maxDays;
     const penalty = spoiled ? revenue * (1 + RULES.spoilClaim) : Math.min(1, RULES.latePct[order.cargo] * lateDays) * revenue;
-    const cost = freight + handling + border;
+    const dray = drayCost(route, tons), cost = freight + handling + border + dray;
+    if (dray) unitText.push(`รถหัวท้าย ${units('road', tons)} คัน ${drayLegs(route)} ขา`);
     const note = [...s.note];
     for (const c of hits) {
       const d = c.delayOf ? c.delayOf(route) : 0;
@@ -213,7 +227,7 @@ export function computeWeek({ week, orders, plans, isLastWeek, events = [] }) {
     lines.push({
       order_id: order.id, dest: order.dest, route_id: route.id, route_name: route.name, tons, shipped: true, units: unitText.join(' + '),
       depart: dep, arrive, due: order.due, transit, lateDays, spoiled,
-      revenue, freight: Math.round(freight), handling, border, cost: Math.round(cost), penalty: Math.round(penalty), holding: 0,
+      revenue, freight: Math.round(freight), handling, border, dray, cost: Math.round(cost), penalty: Math.round(penalty), holding: 0,
       profit: Math.round(revenue - cost - penalty), est_cost: s.p.est_cost ?? null, est_day: s.p.est_day ?? null, note: note.join(' · ')
     });
   });

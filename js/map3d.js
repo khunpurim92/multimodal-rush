@@ -170,7 +170,11 @@ function smooth(p, n = 7) {
 function routeLegs(r) {
   const dest = r.id.split('-')[0];
   if (r.path === 'air') return [{ mode: 'air', km: r.legs[0][1], pts: smooth([pt('BKK'), pt(dest)]).flatMap((q, i, a) => i < a.length - 1 ? [q, [(q[0] + a[i + 1][0]) / 2, (q[1] + a[i + 1][1]) / 2]] : [q]) }];
-  return r.path.map((keys, j) => ({ mode: r.legs[j][0], km: r.legs[j][1], pts: smooth(keys.map(pt)), keys }));
+  const legs = r.path.map((keys, j) => ({ mode: r.legs[j][0], km: r.legs[j][1], pts: smooth(keys.map(pt)), keys }));
+  const dray = (keys) => ({ mode: 'road', dray: true, pts: smooth(keys.map(pt)), keys }); // รถหัวท้ายที่ยาวพอจะเห็นบนแผนที่
+  if (r.path[0][0] === 'LCB') legs.unshift(dray(['BKK', 'LCB']));
+  if (r.path.at(-1).at(-1) !== dest) legs.push(dray([r.path.at(-1).at(-1), dest]));
+  return legs;
 }
 const OFF = { road: -7, rail: 7 };
 function shift(p, d) {
@@ -395,16 +399,18 @@ export class Map3D {
     const used = [], i = this.inset; const hit = (r) => used.some(o => r[0] < o[0] + o[2] && r[0] + r[2] > o[0] && r[1] < o[1] + o[3] && r[1] + r[3] > o[1]);
     const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
     if (!this.dest) return;
+    const L = this.legs || [], swap = new Set(L.filter((l, i) => l.sel && l.keys && L[i + 1]?.r === l.r).map(l => l.keys.at(-1)));
+    const title = (k) => (swap.has(k) ? '⇄ ' : '') + NODES[k].name;
     const names = new Set(['BKK', this.dest]); (this.legs || []).forEach(l => (l.keys || []).forEach(k => NODES[k] && (l.sel || PORT.has(k) || (TIER[k] || 0) > 1) && names.add(k)));
     g.textBaseline = 'middle'; g.textAlign = 'center'; const T = this.tilt;
     names.forEach(k => { const p = pt(k), main = k === this.dest || k === 'BKK'; g.fillStyle = main ? (k === 'BKK' ? '#F7B500' : '#E8432F') : '#fff'; g.strokeStyle = '#1C2A44'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(this.X(p[0]), this.Y(p[1]), main ? 8 : 5, (main ? 8 : 5) * lerp(1, .7, T), 0, 0, TAU); g.fill(); g.stroke(); });
     [...names].sort((a, b) => (b === this.dest || b === 'BKK') - (a === this.dest || a === 'BKK')).forEach(k => {
       const p = pt(k), X = this.X(p[0]), Y = this.Y(p[1]), main = k === this.dest || k === 'BKK'; g.font = `600 ${main ? 15 : 12.5}px Kanit, sans-serif`;
-      const w = g.measureText(NODES[k].name).width + (main ? 22 : 14), h = main ? 27 : 21, r = [X - w / 2, Y + (main ? 13 : 9), w, h];
+      const w = g.measureText(title(k)).width + (main ? 22 : 14), h = main ? 27 : 21, r = [X - w / 2, Y + (main ? 13 : 9), w, h];
       if (hit(r)) return; used.push(r);
-      rr(r[0], r[1] + 2.5, w, h, 8); g.fillStyle = 'rgba(15,40,80,.3)'; g.fill(); rr(...r, 8); g.fillStyle = main ? (k === 'BKK' ? '#FFC93A' : '#E8432F') : '#fff'; g.fill(); g.fillStyle = main && k !== 'BKK' ? '#fff' : '#1C2A44'; g.fillText(NODES[k].name, X, r[1] + h / 2 + 1);
+      rr(r[0], r[1] + 2.5, w, h, 8); g.fillStyle = 'rgba(15,40,80,.3)'; g.fill(); rr(...r, 8); g.fillStyle = main ? (k === 'BKK' ? '#FFC93A' : '#E8432F') : '#fff'; g.fill(); g.fillStyle = main && k !== 'BKK' ? '#fff' : '#1C2A44'; g.fillText(title(k), X, r[1] + h / 2 + 1);
     });
-    [...(this.legs || [])].reverse().forEach(l => {
+    [...(this.legs || [])].reverse().filter(l => !l.dray).forEach(l => {
       const m = MODES[l.mode], txt = `${m.short} ${l.km.toLocaleString('en-US')} กม.`; g.font = '600 13px Kanit, sans-serif'; const w = g.measureText(txt).width + 20, h = 25, wk = walker(l.line.map(mv));
       for (const f of [.5, .38, .62, .28, .72, .2, .82]) {
         const q = wk.at(wk.L * f); for (const sx of [0, -1, 1]) { const r = [q.x - w / 2 + sx * (w / 2 + 14), q.y - 12, w, h];
